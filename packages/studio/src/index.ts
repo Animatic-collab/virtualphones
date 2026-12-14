@@ -1,10 +1,36 @@
-export const STUDIO_PORT = 4444;
+export {
+  AiCursorActionSchema,
+  AiCursorStateSchema,
+  DEFAULT_ENGINE_WS_PORT,
+  EngineServerMessageSchema,
+  LiveSessionSnapshotSchema,
+  STUDIO_PORT,
+  StudioClientMessageSchema,
+  UserPinSchema,
+  parseEngineServerMessage,
+  parseStudioClientMessage,
+  serializeEngineServerMessage,
+  serializeStudioClientMessage,
+} from "@virtualphones/engine/protocol";
 
-export type StudioWsMessage =
-  | { type: "ping" }
-  | { type: "pong" }
-  | { type: "wall:sync"; deviceIds: string[] };
+export type {
+  AiCursorAction,
+  AiCursorState,
+  EngineServerMessage,
+  LiveSessionSnapshot,
+  StudioClientMessage,
+  UserPin,
+} from "@virtualphones/engine/protocol";
 
-export function createPingMessage(): StudioWsMessage {
-  return { type: "ping" };
-}
+export { App } from "./App.js";
+export type { CategoryFilter } from "./App.js";
+export { DeviceFrame, computeDisplayDimensions } from "./components/DeviceFrame.js";
+export type { DeviceFrameProps } from "./components/DeviceFrame.js";
+export { resolveDefaultWsUrl, useStudioSocket } from "./hooks/useStudioSocket.js";
+export type {
+  ConnectionStatus,
+  PendingPinInspection,
+  SocketLike,
+  StreamedDeviceFrame,
+  UseStudioSocketOptions,
+} from "./hooks/useStudioSocket.js";
