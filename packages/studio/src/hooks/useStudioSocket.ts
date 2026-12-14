@@ -478,6 +478,17 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
     sendMessage({ type: "pin:clear" });
   }, [sendMessage]);
 
+  const clearAiPins = useCallback(() => {
+    setPins((prev) => {
+      for (const pin of prev) {
+        if (pin.source === "ai") {
+          sendMessage({ type: "pin:remove", pinId: pin.id });
+        }
+      }
+      return prev.filter((p) => p.source !== "ai");
+    });
+  }, [sendMessage]);
+
   const submitPinBatch = useCallback(() => {
     const sent = sendMessage({ type: "session:submit_pin_batch" });
     if (!sent) {
@@ -551,5 +562,6 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
     cancelPinInspection,
     removePin,
     clearPins,
+    clearAiPins,
   };
 }

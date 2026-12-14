@@ -173,32 +173,34 @@ describe("@virtualphones/cli", () => {
         expect(html).toContain("virtualphones Studio");
 
         // Verify WebSocket session is active and streaming
-        const stateMsg = await new Promise<{ activeDeviceIds: string[] }>(
-          (resolve, reject) => {
-            const ws = new WebSocket(session.wsUrl);
-            const timer = setTimeout(() => {
-              ws.close();
-              reject(new Error("WS state timeout"));
-            }, 10_000);
-            ws.on("message", (raw) => {
-              const msg = JSON.parse(raw.toString("utf8")) as {
-                type: string;
-                state?: { activeDeviceIds: string[] };
-              };
-              if (msg.type === "session:state" && msg.state) {
-                clearTimeout(timer);
-                ws.close();
-                resolve(msg.state);
-              }
-            });
-            ws.on("error", (err) => {
+        const stateMsg = await new Promise<{
+          activeDeviceIds: string[];
+          devices: unknown[];
+        }>((resolve, reject) => {
+          const ws = new WebSocket(session.wsUrl);
+          const timer = setTimeout(() => {
+            ws.close();
+            reject(new Error("WS state timeout"));
+          }, 10_000);
+          ws.on("message", (raw) => {
+            const msg = JSON.parse(raw.toString("utf8")) as {
+              type: string;
+              state?: { activeDeviceIds: string[]; devices: unknown[] };
+            };
+            if (msg.type === "session:state" && msg.state) {
               clearTimeout(timer);
-              reject(err);
-            });
-          },
-        );
+              ws.close();
+              resolve(msg.state);
+            }
+          });
+          ws.on("error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+          });
+        });
 
         expect(stateMsg.activeDeviceIds).toEqual(["iphone-16-pro"]);
+        expect(stateMsg.devices).toHaveLength(15);
       } finally {
         await session.close();
       }

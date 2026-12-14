@@ -31,6 +31,7 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
   const [pinMode, setPinMode] = useState<boolean>(false);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("pin");
   const [showSafeAreas, setShowSafeAreas] = useState<boolean>(false);
+  const [showOverlays, setShowOverlays] = useState<boolean>(true);
   const [showPinsDrawer, setShowPinsDrawer] = useState<boolean>(true);
   const [focusedDeviceId, setFocusedDeviceId] = useState<string>("iphone-16-pro");
   const [focusViewDeviceId, setFocusViewDeviceId] = useState<string | null>(null);
@@ -646,6 +647,22 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
             </div>
           )}
 
+          {/* Overlays ON/OFF Toggle */}
+          <button
+            id="toggle-overlays"
+            data-testid="toggle-overlays"
+            type="button"
+            aria-pressed={showOverlays}
+            onClick={() => setShowOverlays((prev) => !prev)}
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+              showOverlays
+                ? "border-teal-500/40 bg-teal-500/10 text-teal-200"
+                : "border-white/10 bg-[#0c1018] text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Overlays: {showOverlays ? "ON" : "OFF"}
+          </button>
+
           {/* Safe-Area Guides Toggle */}
           <button
             id="toggle-safe-area"
@@ -833,6 +850,7 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                 scaleMultiplier={focusViewDevice.category === "phone" ? 1.45 : 1.25}
                 pinMode={pinMode}
                 annotationTool={annotationTool}
+                showOverlays={showOverlays}
                 showSafeAreas={showSafeAreas}
                 pendingInspection={studio.pendingInspection}
                 onFocusDevice={setFocusedDeviceId}
@@ -889,9 +907,13 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                       isFocused={focusedDeviceId === device.id}
                       pinMode={pinMode}
                       annotationTool={annotationTool}
+                      showOverlays={showOverlays}
                       onEnterFocus={(id) => {
                         setFocusedDeviceId(id);
                         setFocusViewDeviceId(id);
+                      }}
+                      onCaptureScreenshot={(id) => {
+                        void handleCaptureDeviceScreenshot(id, "viewport", false);
                       }}
                       showSafeAreas={showSafeAreas}
                       pendingInspection={studio.pendingInspection}
@@ -929,16 +951,29 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                   {aiPins.length} AI
                 </p>
               </div>
-              {studio.pins.length > 0 && (
-                <button
-                  id="clear-all-pins-btn"
-                  type="button"
-                  onClick={studio.clearPins}
-                  className="text-[11px] text-slate-400 hover:text-red-300"
-                >
-                  Clear all
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {aiPins.length > 0 && (
+                  <button
+                    id="clear-ai-pins-btn"
+                    data-testid="clear-ai-pins-btn"
+                    type="button"
+                    onClick={studio.clearAiPins}
+                    className="text-[11px] text-rose-300 hover:text-rose-200"
+                  >
+                    Clear AI
+                  </button>
+                )}
+                {studio.pins.length > 0 && (
+                  <button
+                    id="clear-all-pins-btn"
+                    type="button"
+                    onClick={studio.clearPins}
+                    className="text-[11px] text-slate-400 hover:text-red-300"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
             </div>
 
             {studioMode === "agentic" && (

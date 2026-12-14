@@ -52,6 +52,33 @@ describe("evaluateVisualDefects", () => {
 </html>`);
         return;
       }
+      if (req.url === "/clean-grid-and-tabs") {
+        res.end(`<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body { margin: 0; font-family: sans-serif; font-size: 14px; }
+      nav { display: flex; gap: 8px; padding: 8px; }
+      .nav-tab { padding: 6px 10px; white-space: nowrap; }
+      .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 300px; }
+      .stat-card { padding: 8px; background: #eee; }
+    </style>
+  </head>
+  <body>
+    <nav role="tablist">
+      <button class="nav-tab" role="tab">Overview Tab</button>
+      <button class="nav-tab" role="tab">Analytics Tab</button>
+      <button class="nav-tab" role="tab">Settings Tab</button>
+    </nav>
+    <div class="grid-2">
+      <div class="stat-card">Active Users: 1,240</div>
+      <div class="stat-card">Conversion: 4.8%</div>
+    </div>
+  </body>
+</html>`);
+        return;
+      }
       res.end("<html><body><p>Clean</p></body></html>");
     });
 
@@ -90,6 +117,20 @@ describe("evaluateVisualDefects", () => {
       expect(types.has("crushed-column")).toBe(true);
       expect(types.has("broken-image")).toBe(true);
       expect(types.has("safe-area-occlusion")).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  }, 30_000);
+
+  it("does not flag intentional 2-column grids or compact nav tabs as crushed-column", async () => {
+    const profile = getDeviceById("galaxy-s24-ultra")!;
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const context = await browser.newContext({ viewport: profile.viewport });
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}/clean-grid-and-tabs`, { waitUntil: "load" });
+      const defects = await evaluateVisualDefects(page, profile);
+      expect(defects.filter((d) => d.type === "crushed-column")).toEqual([]);
     } finally {
       await browser.close();
     }

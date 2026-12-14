@@ -165,26 +165,55 @@ function collectVisualDefectsInPage(opts: {
     if (!display.includes("flex") && !display.includes("grid")) {
       continue;
     }
-    for (const child of Array.from(el.children)) {
-      if (!isVisible(child)) {
-        continue;
-      }
+    const visibleChildren = Array.from(el.children).filter(isVisible);
+    const isNavOrTablist =
+      el.matches('nav, [role="tablist"], .nav-tabs') ||
+      el.closest('nav, [role="tablist"]') !== null;
+
+    // Count how many children share the first row to detect intentional multi-column grids
+    const firstTop = visibleChildren[0]?.getBoundingClientRect().top ?? 0;
+    const itemsInFirstRow = visibleChildren.filter(
+      (c) => Math.abs(c.getBoundingClientRect().top - firstTop) <= 8,
+    ).length;
+    const isMultiColumnRow = itemsInFirstRow >= 2;
+
+    for (const child of visibleChildren) {
       const r = child.getBoundingClientRect();
       const text = (child.textContent ?? "").trim();
-      if (r.width < opts.crushedColumnMinPx && text.length > 12 && r.height > 0) {
-        const lineHeight = parseFloat(getComputedStyle(child).lineHeight);
-        const lh = Number.isFinite(lineHeight)
-          ? lineHeight
-          : parseFloat(getComputedStyle(child).fontSize) * 1.2;
-        if (lh > 0 && r.height / lh >= 4 && r.width / text.length < 6) {
-          push({
-            type: "crushed-column",
-            selector: selectorOf(child),
-            message: `Column only ${Math.round(r.width)}px wide (< ${opts.crushedColumnMinPx}px) forcing vertical word-wrap`,
-            severity: "high",
-            rect: rectOf(child),
-          });
-        }
+      if (
+        r.width >= opts.crushedColumnMinPx ||
+        text.length <= 12 ||
+        r.height <= 0
+      ) {
+        continue;
+      }
+
+      const childStyle = getComputedStyle(child);
+      const fontSize = parseFloat(childStyle.fontSize) || 14;
+      const lineHeight = parseFloat(childStyle.lineHeight);
+      const lh = Number.isFinite(lineHeight) ? lineHeight : fontSize * 1.2;
+      const wrapsThreePlusLines = r.height > fontSize * 3.6;
+      const overflowsHorizontally = child.scrollWidth > child.clientWidth + 2;
+      const isCompactControl =
+        isNavOrTablist ||
+        child.matches('button, a, [role="tab"], .nav-tab');
+
+      if (
+        (isCompactControl || isMultiColumnRow) &&
+        !overflowsHorizontally &&
+        !wrapsThreePlusLines
+      ) {
+        continue;
+      }
+
+      if (lh > 0 && r.height / lh >= 3.5 && r.width / text.length < 6) {
+        push({
+          type: "crushed-column",
+          selector: selectorOf(child),
+          message: `Column only ${Math.round(r.width)}px wide (< ${opts.crushedColumnMinPx}px) forcing vertical word-wrap`,
+          severity: "high",
+          rect: rectOf(child),
+        });
       }
     }
   }

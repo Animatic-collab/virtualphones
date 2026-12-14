@@ -147,18 +147,22 @@ export async function runCli(argv: readonly string[]): Promise<void> {
 
   const studioPortRaw = getFlagValue(argv, "--port");
   const wsPortRaw = getFlagValue(argv, "--ws-port");
+  const initialDeviceIds =
+    devicesFlag || categoryFlag
+      ? filteredDevices.map((d) => d.id)
+      : [...DEFAULT_STUDIO_DEVICE_IDS];
   const session = await runStudioCommand({
     targetUrl,
     studioPort: studioPortRaw ? Number(studioPortRaw) : undefined,
     wsPort: wsPortRaw ? Number(wsPortRaw) : undefined,
-    devices: filteredDevices,
+    initialDeviceIds,
   });
 
   console.error(
     `[virtualphones] Studio UI:  ${session.studioUrl} (with live WebSocket at ${session.wsUrl})`,
   );
   console.error(
-    `[virtualphones] Devices:    ${filteredDevices.length} active (${filteredDevices.map((d) => d.id).join(", ")})`,
+    `[virtualphones] Devices:    ${initialDeviceIds.length} active (${initialDeviceIds.join(", ")}) — 15 total in Studio catalog`,
   );
   console.error(
     `[virtualphones] Target URL: ${targetUrl ?? "http://localhost:3000"}`,

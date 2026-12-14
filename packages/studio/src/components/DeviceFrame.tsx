@@ -43,7 +43,9 @@ export interface DeviceFrameProps {
   annotationTool?: AnnotationTool;
   scaleMultiplier?: number;
   isFocusView?: boolean;
+  showOverlays?: boolean;
   onEnterFocus?: (deviceId: string) => void;
+  onCaptureScreenshot?: (deviceId: string) => void;
   showSafeAreas: boolean;
   pendingInspection: PendingPinInspection | null;
   onFocusDevice: (deviceId: string) => void;
@@ -125,7 +127,9 @@ export function DeviceFrame({
   annotationTool = "pin",
   scaleMultiplier = 1,
   isFocusView = false,
+  showOverlays = true,
   onEnterFocus,
+  onCaptureScreenshot,
   showSafeAreas,
   pendingInspection,
   onFocusDevice,
@@ -474,6 +478,36 @@ export function DeviceFrame({
               ⤢ Focus
             </button>
           )}
+          {onCaptureScreenshot && !isFocusView && (
+            <button
+              type="button"
+              data-testid={`screenshot-device-${device.id}`}
+              aria-label={`Screenshot ${device.name}`}
+              title="Capture Viewport PNG"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCaptureScreenshot(device.id);
+              }}
+              className="rounded bg-slate-700/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-200 transition hover:bg-slate-600"
+            >
+              📷 Shot
+            </button>
+          )}
+          {onReloadDevice && !isFocusView && (
+            <button
+              type="button"
+              data-testid={`reload-device-${device.id}`}
+              aria-label={`Reload ${device.name}`}
+              title="Reload Device"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleReload(device.id);
+              }}
+              className="rounded bg-slate-700/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-200 transition hover:bg-slate-600"
+            >
+              ↻ Reload
+            </button>
+          )}
           {pins.length > 0 && (
             <span className="font-mono-code rounded bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-teal-300">
               {pins.length} {pins.length === 1 ? "pin" : "pins"}
@@ -703,7 +737,7 @@ export function DeviceFrame({
             )}
 
             {/* Annotation Shapes: region boxes, arrows, screenshot notes */}
-            {pins.map((pin) => {
+            {showOverlays && pins.map((pin) => {
               const vw = device.viewport.width;
               const vh = device.viewport.height;
               const isAi = pin.source === "ai";
@@ -799,7 +833,7 @@ export function DeviceFrame({
             )}
 
             {/* Numbered Annotation Markers */}
-            {pins.map((pin, idx) => {
+            {showOverlays && pins.map((pin, idx) => {
               const leftPct = (pin.x / device.viewport.width) * 100;
               const topPct = (pin.y / device.viewport.height) * 100;
               const badge =
