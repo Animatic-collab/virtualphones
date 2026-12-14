@@ -1,0 +1,258 @@
+import { z } from "zod";
+import { DeviceProfileSchema } from "./devices.js";
+
+export const STUDIO_PORT = 4444;
+export const DEFAULT_ENGINE_WS_PORT = 4445;
+
+export const UserPinSchema = z
+  .object({
+    id: z.string().min(1),
+    deviceId: z.string().min(1),
+    selector: z.string().min(1),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    note: z.string().min(1),
+    timestamp: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type UserPin = z.infer<typeof UserPinSchema>;
+
+export const AiCursorActionSchema = z.enum([
+  "move",
+  "click",
+  "scroll",
+  "type",
+  "idle",
+]);
+
+export type AiCursorAction = z.infer<typeof AiCursorActionSchema>;
+
+export const AiCursorStateSchema = z
+  .object({
+    deviceId: z.string().min(1),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    action: AiCursorActionSchema,
+    label: z.string().optional(),
+    visible: z.boolean(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type AiCursorState = z.infer<typeof AiCursorStateSchema>;
+
+export const LiveSessionSnapshotSchema = z
+  .object({
+    targetUrl: z.string(),
+    syncInput: z.boolean(),
+    devices: z.array(DeviceProfileSchema),
+    activeDeviceIds: z.array(z.string().min(1)),
+    pins: z.array(UserPinSchema),
+    aiCursors: z.array(AiCursorStateSchema),
+  })
+  .strict();
+
+export type LiveSessionSnapshot = z.infer<typeof LiveSessionSnapshotSchema>;
+
+// Client (Studio / MCP) -> Engine WebSocket messages
+export const StudioClientMessageSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("session:hello"),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:set_sync_input"),
+      enabled: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("input:click"),
+      deviceId: z.string().min(1),
+      x: z.number().finite(),
+      y: z.number().finite(),
+      button: z.enum(["left", "right", "middle"]).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("input:scroll"),
+      deviceId: z.string().min(1),
+      deltaX: z.number().finite(),
+      deltaY: z.number().finite(),
+      x: z.number().finite().optional(),
+      y: z.number().finite().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("input:type"),
+      deviceId: z.string().min(1),
+      text: z.string().optional(),
+      key: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("input:navigate"),
+      url: z.string().url(),
+      deviceId: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:inspect"),
+      requestId: z.string().min(1),
+      deviceId: z.string().min(1),
+      x: z.number().finite(),
+      y: z.number().finite(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:add"),
+      deviceId: z.string().min(1),
+      x: z.number().finite(),
+      y: z.number().finite(),
+      note: z.string().min(1),
+      selector: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:remove"),
+      pinId: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:clear"),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("ai:cursor"),
+      cursor: AiCursorStateSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("ping"),
+      timestamp: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+]);
+
+export type StudioClientMessage = z.infer<typeof StudioClientMessageSchema>;
+
+// Engine -> Client (Studio / MCP) WebSocket messages
+export const EngineServerMessageSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("session:state"),
+      state: LiveSessionSnapshotSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:sync_input_changed"),
+      enabled: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:url_changed"),
+      url: z.string(),
+      deviceIds: z.array(z.string().min(1)),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("device:frame"),
+      deviceId: z.string().min(1),
+      mimeType: z.enum(["image/jpeg", "image/png"]),
+      dataBase64: z.string().min(1),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      timestamp: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:inspected"),
+      requestId: z.string().min(1),
+      deviceId: z.string().min(1),
+      x: z.number().finite(),
+      y: z.number().finite(),
+      selector: z.string().min(1),
+      tagName: z.string().optional(),
+      textPreview: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:added"),
+      pin: UserPinSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:removed"),
+      pinId: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:list"),
+      pins: z.array(UserPinSchema),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("ai:cursor_updated"),
+      cursor: AiCursorStateSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:error"),
+      message: z.string().min(1),
+      code: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pong"),
+      timestamp: z.number().int().nonnegative(),
+    })
+    .strict(),
+]);
+
+export type EngineServerMessage = z.infer<typeof EngineServerMessageSchema>;
+
+export function parseStudioClientMessage(raw: string): StudioClientMessage {
+  const json: unknown = JSON.parse(raw);
+  return StudioClientMessageSchema.parse(json);
+}
+
+export function parseEngineServerMessage(raw: string): EngineServerMessage {
+  const json: unknown = JSON.parse(raw);
+  return EngineServerMessageSchema.parse(json);
+}
+
+export function serializeStudioClientMessage(
+  message: StudioClientMessage,
+): string {
+  const validated = StudioClientMessageSchema.parse(message);
+  return JSON.stringify(validated);
+}
+
+export function serializeEngineServerMessage(
+  message: EngineServerMessage,
+): string {
+  const validated = EngineServerMessageSchema.parse(message);
+  return JSON.stringify(validated);
+}
