@@ -43,7 +43,7 @@ jobs:
           STAGE="release-staging/virtualphones"
           mkdir -p "$STAGE"
 
-          cp package.json package-lock.json README.md LICENSE "$STAGE/"
+          cp package.json package-lock.json README.md LICENSE virtualphones-agent-setup.md "$STAGE/"
           cp -r skills "$STAGE/skills"
 
           for pkg in engine mcp-server studio cli; do
@@ -80,7 +80,7 @@ jobs:
           tar -czf "release-artifacts/virtualphones-${TAG}.tar.gz" -C release-staging virtualphones
           (cd release-staging && zip -rq "../release-artifacts/virtualphones-${TAG}.zip" virtualphones)
 
-      - name: Attach release archives to GitHub Release
+      - name: Attach release archives and agent bootstrap to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -89,11 +89,13 @@ jobs:
             gh release upload "$TAG" \
               "release-artifacts/virtualphones-${TAG}.tar.gz" \
               "release-artifacts/virtualphones-${TAG}.zip" \
+              "virtualphones-agent-setup.md" \
               --clobber
           else
             gh release create "$TAG" \
               "release-artifacts/virtualphones-${TAG}.tar.gz" \
               "release-artifacts/virtualphones-${TAG}.zip" \
+              "virtualphones-agent-setup.md" \
               --title "$TAG" \
               --generate-notes
           fi

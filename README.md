@@ -4,6 +4,20 @@ A local-first, 15-device responsive hardware wall for testing web applications a
 
 ---
 
+## Fastest Setup: Download & Drag Into Your Agent
+
+1. **Download** [`virtualphones-agent-setup.md`](https://github.com/Animatic-collab/virtualphones/releases/latest/download/virtualphones-agent-setup.md) (one click).
+2. **Drag & drop** the file into **Antigravity**, **Claude Code**, **Cursor**, or **Windsurf** inside your web project.
+3. Your agent will automatically install `virtualphones` into `~/.virtualphones`, configure `.mcp.json` + `.agents/skills/virtualphones/SKILL.md`, detect your dev server port, and launch the 15-device wall at `http://127.0.0.1:4444` or run an immediate layout audit.
+
+**Or paste this one-liner prompt directly into your agent:**
+
+```text
+Follow the setup instructions in https://github.com/Animatic-collab/virtualphones/releases/latest/download/virtualphones-agent-setup.md to install virtualphones into ~/.virtualphones, run init in this project, and inspect my local dev server across all 15 devices.
+```
+
+---
+
 ## Overview & Architecture
 
 `virtualphones` is an npm workspaces monorepo with three strictly decoupled packages:
