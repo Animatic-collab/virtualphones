@@ -379,11 +379,62 @@ describe("virtualphones Studio UI", () => {
       type: "session:submit_pin_batch",
     });
 
-    // 3. Agentic AI mode switcher triggers session:run_agentic_audit
+    // 3. Agentic AI mode switcher triggers session:run_agentic_audit, Overlays toggle hides markers, Clear AI removes only AI pins
     fireEvent.click(screen.getByTestId("mode-agentic"));
     expect(mockSocket.sentMessages).toContainEqual({
       type: "session:run_agentic_audit",
     });
+
+    act(() => {
+      mockSocket.emitServerMessage({
+        type: "pin:added",
+        pin: {
+          id: "ai-pin-1",
+          deviceId: "iphone-16-pro",
+          selector: "header",
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 44,
+          kind: "region",
+          status: "ai-detected",
+          source: "ai",
+          note: "#1 [safe-area-occlusion] Occluded",
+          timestamp: Date.now(),
+        },
+      });
+    });
+    expect(screen.getByTestId("pin-marker-ai-pin-1")).toBeDefined();
+
+    // Toggle Overlays OFF -> markers hidden on canvas while Review Queue keeps them
+    fireEvent.click(screen.getByTestId("toggle-overlays"));
+    expect(screen.queryByTestId("pin-marker-ai-pin-1")).toBeNull();
+    expect(screen.getByTestId("drawer-pin-ai-pin-1")).toBeDefined();
+
+    // Toggle Overlays ON -> marker visible again
+    fireEvent.click(screen.getByTestId("toggle-overlays"));
+    expect(screen.getByTestId("pin-marker-ai-pin-1")).toBeDefined();
+
+    // Clear AI removes AI pin but keeps human pin
+    fireEvent.click(screen.getByTestId("clear-ai-pins-btn"));
+    expect(screen.queryByTestId("drawer-pin-ai-pin-1")).toBeNull();
+    expect(screen.getByTestId("drawer-pin-pin-region-1")).toBeDefined();
+
+    // DeviceFrame card header quick-actions (Shot + Reload)
+    fireEvent.click(screen.getByTestId("screenshot-device-iphone-16-pro"));
+    expect(
+      mockSocket.sentMessages.some(
+        (m) =>
+          m.type === "session:capture_screenshot" &&
+          m.deviceId === "iphone-16-pro",
+      ),
+    ).toBe(true);
+    fireEvent.click(screen.getByTestId("reload-device-iphone-16-pro"));
+    expect(
+      mockSocket.sentMessages.some(
+        (m) => m.type === "input:navigate" && m.deviceId === "iphone-16-pro",
+      ),
+    ).toBe(true);
   });
 
 });

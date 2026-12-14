@@ -190,7 +190,8 @@ export class LiveWallSessionServer {
   private targetUrl: string;
   private readonly requestedPort: number;
   private readonly host: string;
-  private readonly devices: readonly DeviceProfile[];
+  private readonly catalog: readonly DeviceProfile[];
+  private readonly startupDevices: readonly DeviceProfile[];
   private readonly launchConcurrency: number;
   private readonly webkitPollIntervalMs: number;
   private readonly screencastQuality: number;
@@ -213,7 +214,8 @@ export class LiveWallSessionServer {
     this.targetUrl = options.targetUrl;
     this.requestedPort = options.port ?? DEFAULT_ENGINE_WS_PORT;
     this.host = options.host ?? "127.0.0.1";
-    this.devices = options.devices ?? DEVICE_REGISTRY;
+    this.catalog = DEVICE_REGISTRY;
+    this.startupDevices = options.devices ?? DEVICE_REGISTRY;
     this.launchConcurrency = options.launchConcurrency ?? 5;
     this.webkitPollIntervalMs = options.webkitPollIntervalMs ?? 280;
     this.screencastQuality = options.screencastQuality ?? 70;
@@ -255,8 +257,8 @@ export class LiveWallSessionServer {
       ? new Set(this.initialDeviceIds)
       : null;
     const startupDevices = initialSet
-      ? this.devices.filter((d) => initialSet.has(d.id))
-      : this.devices;
+      ? this.catalog.filter((d) => initialSet.has(d.id))
+      : this.startupDevices;
 
     try {
       await mapWithConcurrency(
@@ -290,14 +292,14 @@ export class LiveWallSessionServer {
   }
 
   public getSnapshot(): LiveSessionSnapshot {
-    const activeDeviceIds = this.devices
+    const activeDeviceIds = this.catalog
       .filter((device) => this.deviceSessions.has(device.id))
       .map((device) => device.id);
 
     return LiveSessionSnapshotSchema.parse({
       targetUrl: this.targetUrl,
       syncInput: this.syncInput,
-      devices: [...this.devices],
+      devices: [...this.catalog],
       activeDeviceIds,
       pins: [...this.pins],
       aiCursors: Array.from(this.aiCursors.values()),
@@ -305,7 +307,7 @@ export class LiveWallSessionServer {
   }
 
   public getActiveDeviceIds(): string[] {
-    return this.devices
+    return this.catalog
       .filter((device) => this.deviceSessions.has(device.id))
       .map((device) => device.id);
   }
@@ -315,7 +317,7 @@ export class LiveWallSessionServer {
   ): Promise<string[]> {
     const targetSet = new Set(deviceIds);
     for (const id of targetSet) {
-      if (!this.devices.some((d) => d.id === id)) {
+      if (!this.catalog.some((d) => d.id === id)) {
         throw new Error(`Unknown device "${id}"`);
       }
     }
@@ -325,7 +327,7 @@ export class LiveWallSessionServer {
     );
     await Promise.all(toStop.map((id) => this.stopSingleDevice(id)));
 
-    const toStart = this.devices.filter(
+    const toStart = this.catalog.filter(
       (d) => targetSet.has(d.id) && !this.deviceSessions.has(d.id),
     );
     if (toStart.length > 0) {
@@ -350,7 +352,7 @@ export class LiveWallSessionServer {
     deviceId: string,
     enabled: boolean,
   ): Promise<string[]> {
-    const profile = this.devices.find((d) => d.id === deviceId);
+    const profile = this.catalog.find((d) => d.id === deviceId);
     if (!profile) {
       throw new Error(`Unknown device "${deviceId}"`);
     }
@@ -1189,7 +1191,7 @@ export class LiveWallSessionServer {
       0,
     );
 
-    const syncedDeviceIds = this.devices
+    const syncedDeviceIds = this.catalog
       .filter((device) => this.deviceSessions.has(device.id))
       .map((device) => device.id);
 
