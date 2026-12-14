@@ -38,6 +38,7 @@ import {
   type UserPin,
 } from "./protocol.js";
 import { evaluatePageLayoutAudit } from "./wall-manager.js";
+import { applySafeAreaEmulationOnPage } from "./safe-area-emulation.js";
 
 const NETWORK_PRESET_CDP: Record<
   Exclude<NetworkPreset, "none">,
@@ -1148,21 +1149,11 @@ export class LiveWallSessionServer {
       waitUntil: "domcontentloaded",
     });
 
-    await session.page
-      .evaluate((cssText: string) => {
-        let style = document.getElementById(
-          "__virtualphones-emulation-style",
-        ) as HTMLStyleElement | null;
-        if (!style) {
-          style = document.createElement("style");
-          style.id = "__virtualphones-emulation-style";
-          (document.head ?? document.documentElement).appendChild(style);
-        }
-        if (style.textContent !== cssText) {
-          style.textContent = cssText;
-        }
-      }, session.emulationCss)
-      .catch(() => undefined);
+    await applySafeAreaEmulationOnPage(
+      session.page,
+      session.profile,
+      session.emulationCss,
+    );
 
     await this.captureAndBroadcastFrame(session);
   }

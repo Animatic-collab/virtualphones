@@ -564,6 +564,7 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                       key={device.id}
                       device={device}
                       frame={studio.frames[device.id]}
+                      targetUrl={studio.targetUrl}
                       pins={pinsByDevice[device.id] ?? []}
                       aiCursor={studio.aiCursors[device.id]}
                       isFocused={focusedDeviceId === device.id}
@@ -574,6 +575,7 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                       onClickViewport={studio.sendClick}
                       onScrollViewport={studio.sendScroll}
                       onTypeViewport={studio.sendType}
+                      onReloadDevice={(id) => studio.navigate(studio.targetUrl, id)}
                       onInspectPin={studio.inspectPinTarget}
                       onSubmitPin={studio.submitPin}
                       onCancelPin={studio.cancelPinInspection}

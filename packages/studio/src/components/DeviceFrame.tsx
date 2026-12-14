@@ -1,6 +1,7 @@
 import type { DeviceProfile } from "@virtualphones/engine/devices";
 import type { AiCursorState, UserPin } from "@virtualphones/engine/protocol";
 import {
+  useEffect,
   useState,
   type FormEvent,
   type KeyboardEvent,
@@ -11,10 +12,12 @@ import type {
   PendingPinInspection,
   StreamedDeviceFrame,
 } from "../hooks/useStudioSocket.js";
+import { IosDeviceChrome } from "./IosDeviceChrome.js";
 
 export interface DeviceFrameProps {
   device: DeviceProfile;
   frame?: StreamedDeviceFrame;
+  targetUrl?: string;
   pins: readonly UserPin[];
   aiCursor?: AiCursorState;
   isFocused: boolean;
@@ -34,6 +37,7 @@ export interface DeviceFrameProps {
     deviceId: string,
     payload: { text?: string; key?: string },
   ) => void;
+  onReloadDevice?: (deviceId: string) => void;
   onInspectPin: (deviceId: string, x: number, y: number) => void;
   onSubmitPin: (params: {
     deviceId: string;
@@ -81,6 +85,7 @@ export function computeDisplayDimensions(device: DeviceProfile): {
 export function DeviceFrame({
   device,
   frame,
+  targetUrl,
   pins,
   aiCursor,
   isFocused,
@@ -91,13 +96,34 @@ export function DeviceFrame({
   onClickViewport,
   onScrollViewport,
   onTypeViewport,
+  onReloadDevice,
   onInspectPin,
   onSubmitPin,
   onCancelPin,
 }: DeviceFrameProps) {
   const [pinNote, setPinNote] = useState<string>("");
   const [customSelector, setCustomSelector] = useState<string>("");
+  const [isSafariCollapsed, setIsSafariCollapsed] = useState<boolean>(false);
+  const [isPageLoading, setIsPageLoading] = useState<boolean>(false);
   const display = computeDisplayDimensions(device);
+
+  const isIosPhone =
+    device.id === "iphone-16-pro" || device.id === "iphone-se";
+
+  useEffect(() => {
+    if (!isIosPhone || !targetUrl) {
+      return;
+    }
+    setIsPageLoading(true);
+    const timer = setTimeout(() => setIsPageLoading(false), 750);
+    return () => clearTimeout(timer);
+  }, [isIosPhone, targetUrl]);
+
+  const handleReload = (deviceId: string) => {
+    setIsPageLoading(true);
+    setTimeout(() => setIsPageLoading(false), 900);
+    onReloadDevice?.(deviceId);
+  };
 
   const isLaptop =
     device.id === "macbook-air-13" || device.id === "budget-windows-laptop-15";
@@ -197,6 +223,13 @@ export function DeviceFrame({
       event.clientY,
       event.currentTarget,
     );
+    if (isIosPhone) {
+      if (event.deltaY > 5) {
+        setIsSafariCollapsed(true);
+      } else if (event.deltaY < -5) {
+        setIsSafariCollapsed(false);
+      }
+    }
     onScrollViewport(
       device.id,
       Math.round(event.deltaX),
@@ -462,19 +495,18 @@ export function DeviceFrame({
               </div>
             )}
 
-            {/* Dynamic Island Hardware Overlay (iPhone 16 Pro) */}
-            {hasDynamicIsland && (
-              <div
-                data-testid={`dynamic-island-${device.id}`}
-                aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1.5 flex -translate-x-1/2 items-center justify-end rounded-full bg-black px-2 shadow-sm ring-1 ring-white/10"
-                style={{
-                  width: `${Math.round(display.width * 0.3)}px`,
-                  height: `${Math.max(14, Math.round(display.height * 0.036))}px`,
-                }}
-              >
-                <span className="h-2 w-2 rounded-full bg-[#151c2c] ring-1 ring-slate-700/60" />
-              </div>
+            {/* iOS 1:1 Status Bar, Dynamic Island, Safari Bar & Home Indicator */}
+            {isIosPhone && (
+              <IosDeviceChrome
+                device={device}
+                displayWidth={display.width}
+                displayHeight={display.height}
+                targetUrl={targetUrl}
+                aiCursor={aiCursor}
+                isPageLoading={isPageLoading}
+                isSafariCollapsed={isSafariCollapsed}
+                onReloadDevice={handleReload}
+              />
             )}
 
             {/* Android Punch-Hole Front Camera */}
@@ -493,8 +525,8 @@ export function DeviceFrame({
               />
             )}
 
-            {/* Bottom Home Indicator Pill */}
-            {device.safeArea.bottom >= 20 && (
+            {/* Bottom Home Indicator Pill (non-iPhone safe-area tablets) */}
+            {!isIosPhone && device.safeArea.bottom >= 20 && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute bottom-1.5 left-1/2 h-1 w-20 -translate-x-1/2 rounded-full bg-white/45"
