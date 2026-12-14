@@ -63,7 +63,7 @@ Run `init` inside the user's current project root. This configures `.mcp.json` a
 ### Step 3: Detect the Local Dev Server & Launch or Audit
 
 1. Inspect the current workspace (`package.json`, running processes/ports, or `.env`) to detect the project's local dev server port (for example `http://localhost:3000`, `http://localhost:5173`, `http://localhost:4321`, or `http://localhost:8080`).
-2. If no dev server URL can be inferred or reached, ask the user for their target URL.
+2. **Verify Workspace Ownership:** Before attaching to any running `localhost` port (`8080`, `3000`, `5173`, etc.), verify that the running process or served page actually belongs to the **current project workspace** rather than another unrelated app. If no matching server is running for the current project, start the current project's dev server first (or ask the user for the URL).
 3. Launch the live interactive Studio wall with the fast 2-phone preset (`--devices iphone-16-pro,galaxy-s24-ultra`) or default 3-device preset (`iphone-16-pro`, `galaxy-s24-ultra`, `macbook-air-13`) for instant zero-lag startup (users can toggle any of the 15 devices live via **Pick Devices** in Studio):
    ```bash
    "$HOME/.virtualphones/virtualphones" <URL> --devices iphone-16-pro,galaxy-s24-ultra
