@@ -85,7 +85,7 @@ export function IosDeviceChrome({
   };
 
   const statusBarHeight = isIphone16Pro
-    ? Math.max(24, Math.round(device.safeArea.top * scale))
+    ? Math.max(26, Math.round(device.safeArea.top * scale))
     : Math.max(16, Math.round(device.safeArea.top * scale));
 
   const homeIndicatorBottomPx = isIphone16Pro
@@ -94,14 +94,16 @@ export function IosDeviceChrome({
 
   const safariBottomOffsetPx = isIphone16Pro
     ? Math.max(12, Math.round((device.safeArea.bottom - 10) * scale))
-    : 4;
+    : 0;
 
   return (
     <>
       {/* iOS Status Bar */}
       <div
         data-testid={`ios-status-bar-${device.id}`}
-        className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-3.5 text-[9px] font-semibold tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between text-[9px] font-semibold tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+          isIphone16Pro ? "px-4 pt-1" : "px-2.5"
+        }`}
         style={{ height: `${statusBarHeight}px` }}
       >
         <span className="tabular-nums">9:41</span>
@@ -187,7 +189,7 @@ export function IosDeviceChrome({
             borderRadius: `${islandRadius}px`,
             transition: SPRING_TRANSITION,
           }}
-          className="absolute left-1/2 top-1.5 z-30 flex -translate-x-1/2 flex-col justify-center overflow-hidden bg-black px-2.5 text-left text-white shadow-lg ring-1 ring-white/15 focus:outline-none"
+          className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 flex-col justify-center overflow-hidden bg-black px-2.5 text-left text-white shadow-lg ring-1 ring-white/15 focus:outline-none"
         >
           {isQuickInspectOpen ? (
             <div
@@ -254,19 +256,25 @@ export function IosDeviceChrome({
         </button>
       )}
 
-      {/* Frosted Bottom Safari Bar (scroll-linked collapse) */}
+      {/* Frosted Bottom Safari Bar (floating capsule on iPhone 16 Pro, classic full-width bar on iPhone SE) */}
       <div
         data-testid={`ios-safari-bar-${device.id}`}
         data-collapsed={isSafariCollapsed ? "true" : "false"}
         style={{
           bottom: `${safariBottomOffsetPx}px`,
           transition: SPRING_TRANSITION,
-          width: isSafariCollapsed
-            ? `${Math.round(displayWidth * 0.56)}px`
-            : `${Math.round(displayWidth * 0.92)}px`,
-          height: isSafariCollapsed ? "18px" : "28px",
+          width: isIphoneSe
+            ? "100%"
+            : isSafariCollapsed
+              ? `${Math.round(displayWidth * 0.56)}px`
+              : `${Math.round(displayWidth * 0.92)}px`,
+          height: isSafariCollapsed ? (isIphoneSe ? "20px" : "18px") : "28px",
         }}
-        className="absolute left-1/2 z-20 flex -translate-x-1/2 items-center justify-between rounded-full border border-white/15 bg-slate-900/75 px-2 text-slate-100 shadow-lg backdrop-blur-md"
+        className={
+          isIphoneSe
+            ? "absolute inset-x-0 z-20 flex items-center justify-between border-t border-white/15 bg-slate-900/85 px-2.5 text-slate-100 backdrop-blur-md"
+            : "absolute left-1/2 z-20 flex -translate-x-1/2 items-center justify-between rounded-full border border-white/15 bg-slate-900/75 px-2 text-slate-100 shadow-lg backdrop-blur-md"
+        }
       >
         {!isSafariCollapsed && (
           <div className="flex items-center gap-1 text-[11px] text-slate-300">

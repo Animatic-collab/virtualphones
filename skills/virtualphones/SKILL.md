@@ -7,6 +7,8 @@ description: Inspect, interact with, and audit web apps across 15 emulated phone
 
 Use `virtualphones` whenever you are building, debugging, or verifying responsive web UIs, mobile layouts, safe-area insets, touch target sizes, or cross-browser (WebKit + Chromium) rendering.
 
+> **Verify Target Dev Server First:** Before attaching to a running `localhost` port (`8080`, `3000`, `5173`, etc.), verify that the running process/page actually belongs to the current project workspace rather than another app. If no matching server is running for the current project, start the current project's dev server first (or ask the user).
+
 ## MCP Tools (Preferred)
 
 When the `virtualphones` MCP server is connected, prefer these tools:

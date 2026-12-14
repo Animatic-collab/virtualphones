@@ -26,6 +26,7 @@ export {
   AiCursorActionSchema,
   AiCursorStateSchema,
   DEFAULT_ENGINE_WS_PORT,
+  DEFAULT_STUDIO_DEVICE_IDS,
   DeviceLayoutAuditSchema,
   EngineServerMessageSchema,
   InteractDeviceActionSchema,

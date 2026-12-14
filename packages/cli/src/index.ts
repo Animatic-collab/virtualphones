@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
 import {
+  DEFAULT_STUDIO_DEVICE_IDS,
   resolveFilteredDevices,
   runAuditCommand,
   runInitCommand,

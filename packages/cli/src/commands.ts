@@ -1,10 +1,12 @@
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_ENGINE_WS_PORT,
+  DEFAULT_STUDIO_DEVICE_IDS,
   DEVICE_REGISTRY,
   DeviceCategorySchema,
   DeviceWallManager,
@@ -207,6 +209,7 @@ export interface StudioCommandOptions {
   host?: string;
   studioDistDir?: string;
   devices?: readonly DeviceProfile[];
+  initialDeviceIds?: readonly string[];
 }
 
 export interface RunningStudioSession {
@@ -244,6 +247,7 @@ export async function runStudioCommand(
     port: requestedWsPort,
     host,
     devices: options.devices ?? DEVICE_REGISTRY,
+    initialDeviceIds: options.initialDeviceIds,
     allowInitialNavigationFailure: true,
   });
 
@@ -324,6 +328,7 @@ export async function runMcpCommand(): Promise<{ close: () => Promise<void> }> {
 export interface InitCommandOptions {
   projectDir?: string;
   rootDir?: string;
+  homeDir?: string;
   targetUrl?: string;
   wsPort?: number;
 }
@@ -331,6 +336,7 @@ export interface InitCommandOptions {
 export interface InitCommandResult {
   mcpConfigPath: string;
   skillPath: string;
+  globalSkillPaths: string[];
   cliEntryPath: string;
 }
 
@@ -339,6 +345,7 @@ export async function runInitCommand(
 ): Promise<InitCommandResult> {
   const projectDir = path.resolve(options.projectDir ?? process.cwd());
   const rootDir = path.resolve(options.rootDir ?? resolvePackageRoot());
+  const homeDir = path.resolve(options.homeDir ?? os.homedir());
   const targetUrl = options.targetUrl ?? "http://localhost:3000";
   const wsPort = options.wsPort ?? DEFAULT_ENGINE_WS_PORT;
 
@@ -386,14 +393,28 @@ export async function runInitCommand(
     "utf8",
   );
 
+  // Local project skill
   const skillDir = path.join(projectDir, ".agents/skills/virtualphones");
   const skillPath = path.join(skillDir, "SKILL.md");
   await mkdir(skillDir, { recursive: true });
   await copyFile(bundledSkillPath, skillPath);
 
+  // Global Antigravity skills (~/.agents/skills & ~/.gemini/antigravity/skills)
+  const globalTargets = [
+    path.join(homeDir, ".agents/skills/virtualphones/SKILL.md"),
+    path.join(homeDir, ".gemini/antigravity/skills/virtualphones/SKILL.md"),
+  ];
+  for (const globalSkillPath of globalTargets) {
+    await mkdir(path.dirname(globalSkillPath), { recursive: true });
+    await copyFile(bundledSkillPath, globalSkillPath);
+  }
+
   return {
     mcpConfigPath,
     skillPath,
+    globalSkillPaths: globalTargets,
     cliEntryPath,
   };
 }
+
+export { DEFAULT_STUDIO_DEVICE_IDS };

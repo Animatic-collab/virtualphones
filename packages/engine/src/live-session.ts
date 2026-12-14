@@ -78,6 +78,7 @@ export interface LiveWallSessionOptions {
   syncInput?: boolean;
   navigationTimeoutMs?: number;
   allowInitialNavigationFailure?: boolean;
+  initialDeviceIds?: readonly string[];
 }
 
 export interface InteractDeviceParams {
@@ -189,6 +190,7 @@ export class LiveWallSessionServer {
   private readonly headless: boolean;
   private readonly navigationTimeoutMs: number;
   private readonly allowInitialNavigationFailure: boolean;
+  private readonly initialDeviceIds?: readonly string[];
 
   private syncInput: boolean;
   private wss?: WebSocketServer;
@@ -212,6 +214,7 @@ export class LiveWallSessionServer {
     this.navigationTimeoutMs = options.navigationTimeoutMs ?? 30_000;
     this.allowInitialNavigationFailure =
       options.allowInitialNavigationFailure ?? false;
+    this.initialDeviceIds = options.initialDeviceIds;
   }
 
   public getTargetUrl(): string {
@@ -240,9 +243,16 @@ export class LiveWallSessionServer {
       this.handleClientConnection(socket);
     });
 
+    const initialSet = this.initialDeviceIds
+      ? new Set(this.initialDeviceIds)
+      : null;
+    const startupDevices = initialSet
+      ? this.devices.filter((d) => initialSet.has(d.id))
+      : this.devices;
+
     try {
       await mapWithConcurrency(
-        this.devices,
+        startupDevices,
         this.launchConcurrency,
         async (profile) => {
           await this.launchPersistentDevice(profile);
@@ -284,6 +294,91 @@ export class LiveWallSessionServer {
       pins: [...this.pins],
       aiCursors: Array.from(this.aiCursors.values()),
     });
+  }
+
+  public getActiveDeviceIds(): string[] {
+    return this.devices
+      .filter((device) => this.deviceSessions.has(device.id))
+      .map((device) => device.id);
+  }
+
+  public async setActiveDevices(
+    deviceIds: readonly string[],
+  ): Promise<string[]> {
+    const targetSet = new Set(deviceIds);
+    for (const id of targetSet) {
+      if (!this.devices.some((d) => d.id === id)) {
+        throw new Error(`Unknown device "${id}"`);
+      }
+    }
+
+    const toStop = Array.from(this.deviceSessions.keys()).filter(
+      (id) => !targetSet.has(id),
+    );
+    await Promise.all(toStop.map((id) => this.stopSingleDevice(id)));
+
+    const toStart = this.devices.filter(
+      (d) => targetSet.has(d.id) && !this.deviceSessions.has(d.id),
+    );
+    if (toStart.length > 0) {
+      await mapWithConcurrency(
+        toStart,
+        this.launchConcurrency,
+        async (profile) => {
+          await this.launchPersistentDevice(profile);
+        },
+      );
+    }
+
+    const activeDeviceIds = this.getActiveDeviceIds();
+    this.broadcast({
+      type: "session:devices_changed",
+      activeDeviceIds,
+    });
+    return activeDeviceIds;
+  }
+
+  public async toggleDevice(
+    deviceId: string,
+    enabled: boolean,
+  ): Promise<string[]> {
+    const profile = this.devices.find((d) => d.id === deviceId);
+    if (!profile) {
+      throw new Error(`Unknown device "${deviceId}"`);
+    }
+
+    if (enabled && !this.deviceSessions.has(deviceId)) {
+      await this.launchPersistentDevice(profile);
+    } else if (!enabled && this.deviceSessions.has(deviceId)) {
+      await this.stopSingleDevice(deviceId);
+    }
+
+    const activeDeviceIds = this.getActiveDeviceIds();
+    this.broadcast({
+      type: "session:devices_changed",
+      activeDeviceIds,
+    });
+    return activeDeviceIds;
+  }
+
+  private async stopSingleDevice(deviceId: string): Promise<void> {
+    const session = this.deviceSessions.get(deviceId);
+    if (!session) {
+      return;
+    }
+    this.deviceSessions.delete(deviceId);
+
+    if (session.pollTimer) {
+      clearTimeout(session.pollTimer);
+      session.pollTimer = undefined;
+    }
+    if (session.cdpSession) {
+      await session.cdpSession
+        .send("Page.stopScreencast")
+        .catch(() => undefined);
+      await session.cdpSession.detach().catch(() => undefined);
+    }
+    await session.context.close().catch(() => undefined);
   }
 
   public getPins(): UserPin[] {
@@ -1285,6 +1380,16 @@ export class LiveWallSessionServer {
 
         case "session:set_sync_input": {
           this.setSyncInput(message.enabled);
+          break;
+        }
+
+        case "session:set_devices": {
+          await this.setActiveDevices(message.deviceIds);
+          break;
+        }
+
+        case "session:toggle_device": {
+          await this.toggleDevice(message.deviceId, message.enabled);
           break;
         }
 

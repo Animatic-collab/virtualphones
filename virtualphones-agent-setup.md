@@ -5,13 +5,13 @@ You are setting up **`virtualphones`** in the user's current project workspace.
 ## What `virtualphones` Is
 
 `virtualphones` is a local-first **15-device responsive hardware wall** (5 Phones, 5 Tablets, 5 Monitors across WebKit and Chromium) with:
-- **Interactive Studio UI** at `http://127.0.0.1:4444` (zoomable/pannable SVG hardware bezels, Dynamic Island & safe-area guides, Sync Input, Pin Comment, and live AI Ghost Cursor).
+- **Interactive Studio UI** at `http://127.0.0.1:4444` (zoomable/pannable SVG hardware bezels, Dynamic Island & safe-area guides, Sync Input, Pin Comment, live AI Ghost Cursor, and instant **Pick Devices** presets).
 - **Automated DOM Layout Auditor & `sharp` Contact-Sheet Stitcher** (detects horizontal overflow `scrollWidth > innerWidth`, off-screen/clipped elements, and `< 44px` touch targets, outputting `phones-wall.png`, `tablets-wall.png`, and `monitors-wall.png`).
 - **Stdio MCP Server** exposing 4 tools to AI coding agents:
   - `inspect_wall`: Run the 15-device layout audit and stitch comparison PNG walls.
   - `interact_device`: Move the AI ghost cursor in Studio and `click`, `scroll`, `type`, or `navigate` on a target device, returning a fresh screenshot and audit.
   - `get_user_pins`: Read human-pinned DOM comments (`id`, `deviceId`, `selector`, `x`, `y`, `note`, `timestamp`) flagged by the developer in Studio.
-  - `sync_auth`: Propagate Playwright `storageState` (cookies + `localStorage`) from a logged-in device or JSON file across all 15 devices.
+  - `sync_auth`: Propagate Playwright `storageState` (cookies + `localStorage`) from a logged-in device or JSON file across all active devices.
 
 ---
 
@@ -19,13 +19,9 @@ You are setting up **`virtualphones`** in the user's current project workspace.
 
 Follow these steps in order in the user's current workspace:
 
-### Step 1: Ensure `~/.virtualphones/virtualphones` Is Installed
+### Step 1: Ensure `~/.virtualphones` Is Installed
 
-Check whether `~/.virtualphones/virtualphones` already exists:
-
-```bash
-ls -la "$HOME/.virtualphones/virtualphones" 2>/dev/null
-```
+Check whether `~/.virtualphones/virtualphones` (or `%USERPROFILE%\.virtualphones\virtualphones.cmd` on Windows) already exists.
 
 If it does **not** exist, download and extract the latest release archive from `https://github.com/Animatic-collab/virtualphones/releases/latest` into `~/.virtualphones`, then ensure Playwright `chromium` and `webkit` browsers are installed:
 
@@ -42,32 +38,38 @@ npx --prefix "$HOME/.virtualphones" playwright install chromium webkit
 
 *(If running on Linux without browser system libraries, run `npx --prefix "$HOME/.virtualphones" playwright install --with-deps chromium webkit`.)*
 
-### Step 2: Initialize This Project Workspace
+**Windows (PowerShell):**
+```powershell
+$resp = Invoke-WebRequest -Uri "https://github.com/Animatic-collab/virtualphones/releases/latest" -MaximumRedirection 0 -ErrorAction SilentlyContinue
+$tag = ($resp.Headers.Location -split '/')[-1]
+$dest = "$env:USERPROFILE\.virtualphones"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Invoke-WebRequest -Uri "https://github.com/Animatic-collab/virtualphones/releases/download/$tag/virtualphones-$tag.zip" -OutFile "$env:TEMP\virtualphones.zip"
+Expand-Archive -Path "$env:TEMP\virtualphones.zip" -DestinationPath "$env:TEMP\vp-extract" -Force
+Copy-Item -Path "$env:TEMP\vp-extract\virtualphones\*" -Destination $dest -Recurse -Force
+npx --prefix $dest playwright install chromium webkit
+```
 
-Run `init` inside the user's current project root to configure `.mcp.json` and install the Antigravity skill at `.agents/skills/virtualphones/SKILL.md`:
+### Step 2: Initialize Globally & In This Project
+
+Run `init` inside the user's current project root. This configures `.mcp.json` and installs the Antigravity skill both locally (`.agents/skills/virtualphones/SKILL.md`) and **globally** (`~/.agents/skills/virtualphones/SKILL.md` and `~/.gemini/antigravity/skills/virtualphones/SKILL.md`) so every future Antigravity chat has it automatically:
 
 ```bash
 "$HOME/.virtualphones/virtualphones" init
 ```
 
-Verify `.mcp.json` and `.agents/skills/virtualphones/SKILL.md` were created.
+*(On Windows: `& "$env:USERPROFILE\.virtualphones\virtualphones.cmd" init`)*
 
 ### Step 3: Detect the Local Dev Server & Launch or Audit
 
 1. Inspect the current workspace (`package.json`, running processes/ports, or `.env`) to detect the project's local dev server port (for example `http://localhost:3000`, `http://localhost:5173`, `http://localhost:4321`, or `http://localhost:8080`).
-2. If no dev server URL can be inferred or reached, ask the user for their target URL.
-3. Once you have the URL, either:
-   - **Run an immediate 15-device layout audit** (or filter with `--category` / `--devices`):
-     ```bash
-     "$HOME/.virtualphones/virtualphones" audit <URL> --out ./virtualphones-out
-     # Optional targeted audit:
-     "$HOME/.virtualphones/virtualphones" audit <URL> --category phone
-     "$HOME/.virtualphones/virtualphones" audit <URL> --devices iphone-16-pro,galaxy-s24-ultra
-     ```
-   - **And/or launch the live interactive Studio wall** (background daemon) at `http://127.0.0.1:4444`:
-     ```bash
-     "$HOME/.virtualphones/virtualphones" <URL>
-     # Or launch a focused subset:
-     "$HOME/.virtualphones/virtualphones" <URL> --category phone,tablet
-     ```
+2. **Verify Workspace Ownership:** Before attaching to any running `localhost` port (`8080`, `3000`, `5173`, etc.), verify that the running process or served page actually belongs to the **current project workspace** rather than another unrelated app. If no matching server is running for the current project, start the current project's dev server first (or ask the user for the URL).
+3. Launch the live interactive Studio wall with the fast 2-phone preset (`--devices iphone-16-pro,galaxy-s24-ultra`) or default 3-device preset (`iphone-16-pro`, `galaxy-s24-ultra`, `macbook-air-13`) for instant zero-lag startup (users can toggle any of the 15 devices live via **Pick Devices** in Studio):
+   ```bash
+   "$HOME/.virtualphones/virtualphones" <URL> --devices iphone-16-pro,galaxy-s24-ultra
+   ```
+   Or run an immediate layout audit across the wall:
+   ```bash
+   "$HOME/.virtualphones/virtualphones" audit <URL> --out ./virtualphones-out
+   ```
 4. Report the installed paths, Studio URL (`http://127.0.0.1:4444`), and any layout issues or contact-sheet PNGs generated.

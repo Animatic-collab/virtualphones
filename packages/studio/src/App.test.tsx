@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe("virtualphones Studio UI", () => {
-  it("exports port 4444 and renders all 15 devices grouped into Phones, Tablets, and Monitors with hardware bezels", () => {
+  it("exports port 4444, defaults to fast 3-device preset with safe areas off, and expands to all 15 devices on click", () => {
     expect(STUDIO_PORT).toBe(4444);
 
     const mockSocket = new MockStudioWebSocket();
@@ -59,22 +59,26 @@ describe("virtualphones Studio UI", () => {
       screen.getByRole("heading", { name: "virtualphones Studio" }),
     ).toBeDefined();
 
-    // Verify all three category sections and 15 device cards render
+    // Fast 3-device default preset is active on first load
+    expect(screen.getByTestId("device-card-iphone-16-pro")).toBeDefined();
+    expect(screen.getByTestId("device-card-galaxy-s24-ultra")).toBeDefined();
+    expect(screen.getByTestId("device-card-macbook-air-13")).toBeDefined();
+    expect(screen.queryByTestId("device-card-iphone-se")).toBeNull();
+
+    // Safe areas are hidden by default for a clean 1:1 preview
+    expect(
+      screen.queryByTestId("safe-area-guide-iphone-16-pro"),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Safe Areas" }));
+    expect(screen.getByTestId("safe-area-guide-iphone-16-pro")).toBeDefined();
+
+    // Clicking All (15) activates all 15 devices
+    fireEvent.click(screen.getByTestId("filter-all"));
     expect(screen.getByRole("heading", { name: "Phones" })).toBeDefined();
     expect(screen.getByRole("heading", { name: "Tablets" })).toBeDefined();
     expect(screen.getByRole("heading", { name: "Monitors" })).toBeDefined();
-
-    // Dynamic Island and Safe Area guides on iPhone 16 Pro
-    expect(screen.getByTestId("dynamic-island-iphone-16-pro")).toBeDefined();
-    expect(screen.getByTestId("safe-area-guide-iphone-16-pro")).toBeDefined();
-
-    // Signature devices present
     expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
-    expect(screen.getByTestId("device-card-budget-moto-g")).toBeDefined();
     expect(screen.getByTestId("device-card-ipad-pro-13-landscape")).toBeDefined();
-    expect(
-      screen.getByTestId("device-card-budget-windows-laptop-15"),
-    ).toBeDefined();
     expect(screen.getByTestId("device-card-ultrawide-34")).toBeDefined();
   });
 
@@ -180,37 +184,7 @@ describe("virtualphones Studio UI", () => {
     expect(aiCursorOverlay.textContent).toContain("AI • Testing CTA");
   });
 
-  it("toggles whole categories and individual devices on and off live in the header", () => {
-    const mockSocket = new MockStudioWebSocket();
-    render(<App createSocket={() => mockSocket} />);
-
-    // Initially all 15 devices are visible
-    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
-    expect(screen.getByTestId("device-card-ipad-mini")).toBeDefined();
-
-    // Toggle Phones category OFF -> all phones disappear while tablets remain
-    fireEvent.click(screen.getByTestId("filter-phone"));
-    expect(screen.queryByTestId("device-card-iphone-se")).toBeNull();
-    expect(screen.getByTestId("device-card-ipad-mini")).toBeDefined();
-
-    // Toggle Phones category back ON
-    fireEvent.click(screen.getByTestId("filter-phone"));
-    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
-
-    // Open individual device picker and toggle off iPhone SE only
-    fireEvent.click(screen.getByTestId("toggle-device-picker"));
-    expect(screen.getByTestId("device-picker-popover")).toBeDefined();
-
-    fireEvent.click(screen.getByTestId("device-toggle-iphone-se"));
-    expect(screen.queryByTestId("device-card-iphone-se")).toBeNull();
-    expect(screen.getByTestId("device-card-iphone-16-pro")).toBeDefined();
-
-    // Click All to restore all 15 devices
-    fireEvent.click(screen.getByTestId("filter-all"));
-    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
-  });
-
-  it("renders 1:1 iOS status bar & Safari bar on iPhone 16 Pro and iPhone SE, expands Dynamic Island on click/AI activity, and collapses Safari bar on scroll", () => {
+  it("toggles presets, categories, and individual devices via WebSocket session messages", () => {
     const mockSocket = new MockStudioWebSocket();
     render(<App createSocket={() => mockSocket} />);
 
@@ -218,7 +192,43 @@ describe("virtualphones Studio UI", () => {
       mockSocket.open();
     });
 
-    // Both iPhone 16 Pro and iPhone SE render iOS status bars (9:41) and Safari bars
+    // Mobile Pair (2) preset sends session:set_devices
+    fireEvent.click(screen.getByTestId("preset-mobile-pair"));
+    expect(mockSocket.sentMessages).toContainEqual({
+      type: "session:set_devices",
+      deviceIds: ["iphone-16-pro", "galaxy-s24-ultra"],
+    });
+    expect(screen.queryByTestId("device-card-macbook-air-13")).toBeNull();
+
+    // Open Pick Devices popover and toggle on iPhone SE
+    fireEvent.click(screen.getByTestId("toggle-device-picker"));
+    expect(screen.getByTestId("device-picker-popover")).toBeDefined();
+
+    fireEvent.click(screen.getByTestId("device-toggle-iphone-se"));
+    expect(mockSocket.sentMessages).toContainEqual({
+      type: "session:toggle_device",
+      deviceId: "iphone-se",
+      enabled: true,
+    });
+    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
+
+    // Toggle Phones category OFF -> all phones removed
+    fireEvent.click(screen.getByTestId("filter-phone"));
+    expect(screen.queryByTestId("device-card-iphone-16-pro")).toBeNull();
+    expect(screen.queryByTestId("device-card-iphone-se")).toBeNull();
+  });
+
+  it("renders 1:1 iOS status bar & Safari bar on iPhone 16 Pro and classic full-width Safari bar on iPhone SE", () => {
+    const mockSocket = new MockStudioWebSocket();
+    render(<App createSocket={() => mockSocket} />);
+
+    act(() => {
+      mockSocket.open();
+    });
+
+    // Enable All so both iPhone 16 Pro and iPhone SE are rendered
+    fireEvent.click(screen.getByTestId("filter-all"));
+
     const ip16Status = screen.getByTestId("ios-status-bar-iphone-16-pro");
     const ipSeStatus = screen.getByTestId("ios-status-bar-iphone-se");
     expect(ip16Status.textContent).toContain("9:41");
@@ -228,6 +238,9 @@ describe("virtualphones Studio UI", () => {
     const ipSeSafari = screen.getByTestId("ios-safari-bar-iphone-se");
     expect(ip16Safari.getAttribute("data-collapsed")).toBe("false");
     expect(ipSeSafari.getAttribute("data-collapsed")).toBe("false");
+    // iPhone SE uses classic full-width bar (width: 100%, no floating capsule)
+    expect(ipSeSafari.style.width).toBe("100%");
+    expect(ipSeSafari.className).toContain("inset-x-0");
 
     // Clicking Dynamic Island toggles Quick-Inspect card without triggering a viewport click
     const clicksBefore = mockSocket.sentMessages.filter(
