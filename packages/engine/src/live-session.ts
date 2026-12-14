@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import {
   chromium,
@@ -18,17 +19,25 @@ import {
 import {
   AiCursorStateSchema,
   DEFAULT_ENGINE_WS_PORT,
+  InteractDeviceResultSchema,
   LiveSessionSnapshotSchema,
+  PlaywrightStorageStateSchema,
+  SyncAuthResultSchema,
   UserPinSchema,
   parseStudioClientMessage,
   serializeEngineServerMessage,
   type AiCursorAction,
   type AiCursorState,
   type EngineServerMessage,
+  type InteractDeviceAction,
+  type InteractDeviceResult,
   type LiveSessionSnapshot,
+  type PlaywrightStorageState,
   type StudioClientMessage,
+  type SyncAuthResult,
   type UserPin,
 } from "./protocol.js";
+import { evaluatePageLayoutAudit } from "./wall-manager.js";
 
 const NETWORK_PRESET_CDP: Record<
   Exclude<NetworkPreset, "none">,
@@ -67,6 +76,28 @@ export interface LiveWallSessionOptions {
   headless?: boolean;
   syncInput?: boolean;
   navigationTimeoutMs?: number;
+  allowInitialNavigationFailure?: boolean;
+}
+
+export interface InteractDeviceParams {
+  deviceId: string;
+  action: InteractDeviceAction;
+  x?: number;
+  y?: number;
+  selector?: string;
+  deltaX?: number;
+  deltaY?: number;
+  text?: string;
+  key?: string;
+  url?: string;
+  label?: string;
+}
+
+export interface SyncAuthParams {
+  sourceDeviceId?: string;
+  storageStatePath?: string;
+  storageState?: PlaywrightStorageState;
+  reloadPages?: boolean;
 }
 
 interface CachedFrame {
@@ -156,6 +187,7 @@ export class LiveWallSessionServer {
   private readonly screencastQuality: number;
   private readonly headless: boolean;
   private readonly navigationTimeoutMs: number;
+  private readonly allowInitialNavigationFailure: boolean;
 
   private syncInput: boolean;
   private wss?: WebSocketServer;
@@ -177,6 +209,12 @@ export class LiveWallSessionServer {
     this.headless = options.headless ?? true;
     this.syncInput = options.syncInput ?? false;
     this.navigationTimeoutMs = options.navigationTimeoutMs ?? 30_000;
+    this.allowInitialNavigationFailure =
+      options.allowInitialNavigationFailure ?? false;
+  }
+
+  public getTargetUrl(): string {
+    return this.targetUrl;
   }
 
   public async start(): Promise<{ port: number; wsUrl: string }> {
@@ -641,6 +679,266 @@ export class LiveWallSessionServer {
     });
   }
 
+  public async getDeviceStorageState(
+    deviceId: string,
+  ): Promise<PlaywrightStorageState> {
+    const session = this.deviceSessions.get(deviceId);
+    if (!session) {
+      throw new Error(`Unknown or inactive device "${deviceId}"`);
+    }
+    const rawState = await session.context.storageState();
+    return PlaywrightStorageStateSchema.parse(rawState);
+  }
+
+  public async interactDevice(
+    params: InteractDeviceParams,
+  ): Promise<InteractDeviceResult> {
+    const session = this.deviceSessions.get(params.deviceId);
+    if (!session) {
+      throw new Error(`Unknown or inactive device "${params.deviceId}"`);
+    }
+
+    const { width, height } = session.profile.viewport;
+    let cursorX = clampCoordinate(params.x ?? width / 2, width);
+    let cursorY = clampCoordinate(params.y ?? height / 2, height);
+
+    if (params.selector) {
+      const locator = session.page.locator(params.selector).first();
+      const box = await locator.boundingBox().catch(() => null);
+      if (box && box.width > 0 && box.height > 0) {
+        cursorX = clampCoordinate(box.x + box.width / 2, width);
+        cursorY = clampCoordinate(box.y + box.height / 2, height);
+      } else if (
+        params.action === "click" &&
+        params.x === undefined &&
+        params.y === undefined
+      ) {
+        throw new Error(
+          `Element matching selector "${params.selector}" not found or not visible on "${params.deviceId}"`,
+        );
+      }
+    }
+
+    const cursorAction: AiCursorAction =
+      params.action === "navigate" ? "move" : params.action;
+    const cursor = this.updateAiCursor({
+      deviceId: params.deviceId,
+      x: cursorX,
+      y: cursorY,
+      action: cursorAction,
+      label: params.label ?? `AI • ${params.action}`,
+      visible: true,
+    });
+
+    switch (params.action) {
+      case "click": {
+        await session.page.mouse.click(cursorX, cursorY);
+        break;
+      }
+      case "scroll": {
+        const dx = params.deltaX ?? 0;
+        const dy = params.deltaY ?? 300;
+        const useDomFallback =
+          session.profile.browser === "webkit" &&
+          session.profile.viewport.isMobile;
+        if (!useDomFallback) {
+          try {
+            await session.page.mouse.move(cursorX, cursorY);
+            await session.page.mouse.wheel(dx, dy);
+          } catch {
+            await session.page.evaluate(
+              ({ scrollX, scrollY }: { scrollX: number; scrollY: number }) => {
+                window.scrollBy({
+                  left: scrollX,
+                  top: scrollY,
+                  behavior: "instant",
+                });
+              },
+              { scrollX: dx, scrollY: dy },
+            );
+          }
+        } else {
+          await session.page.evaluate(
+            ({ scrollX, scrollY }: { scrollX: number; scrollY: number }) => {
+              window.scrollBy({
+                left: scrollX,
+                top: scrollY,
+                behavior: "instant",
+              });
+            },
+            { scrollX: dx, scrollY: dy },
+          );
+        }
+        break;
+      }
+      case "type": {
+        if (
+          params.selector ||
+          (params.x !== undefined && params.y !== undefined)
+        ) {
+          await session.page.mouse.click(cursorX, cursorY);
+        }
+        if (params.text) {
+          await session.page.keyboard.type(params.text);
+        }
+        if (params.key) {
+          await session.page.keyboard.press(params.key);
+        }
+        break;
+      }
+      case "navigate": {
+        if (!params.url) {
+          throw new Error(
+            `interact_device with action "navigate" requires a valid "url"`,
+          );
+        }
+        await this.navigateDeviceSession(session, params.url);
+        this.broadcast({
+          type: "session:url_changed",
+          url: params.url,
+          deviceIds: [session.profile.id],
+        });
+        break;
+      }
+    }
+
+    await this.captureAndBroadcastFrame(session);
+
+    const audit = await evaluatePageLayoutAudit(session.page, session.profile);
+    const pngBuffer = await session.page.screenshot({
+      type: "png",
+      fullPage: false,
+    });
+
+    return InteractDeviceResultSchema.parse({
+      deviceId: session.profile.id,
+      deviceName: session.profile.name,
+      action: params.action,
+      url: session.page.url(),
+      cursor,
+      screenshotBase64: pngBuffer.toString("base64"),
+      mimeType: "image/png",
+      audit,
+    });
+  }
+
+  public async syncAuth(params: SyncAuthParams): Promise<SyncAuthResult> {
+    let storageState: PlaywrightStorageState;
+    let sourceLabel: string;
+
+    if (params.storageState) {
+      storageState = PlaywrightStorageStateSchema.parse(params.storageState);
+      sourceLabel = "inline-storage-state";
+    } else if (params.storageStatePath) {
+      const rawJson = await readFile(params.storageStatePath, "utf8");
+      storageState = PlaywrightStorageStateSchema.parse(JSON.parse(rawJson));
+      sourceLabel = params.storageStatePath;
+    } else if (params.sourceDeviceId) {
+      storageState = await this.getDeviceStorageState(params.sourceDeviceId);
+      sourceLabel = params.sourceDeviceId;
+    } else {
+      throw new Error(
+        `sync_auth requires either "sourceDeviceId", "storageStatePath", or "storageState"`,
+      );
+    }
+
+    const shouldReload = params.reloadPages ?? true;
+    const allSessions = Array.from(this.deviceSessions.values());
+
+    await Promise.all(
+      allSessions.map(async (target) => {
+        if (storageState.cookies.length > 0) {
+          await target.context.addCookies(storageState.cookies);
+        }
+
+        if (storageState.origins.length > 0) {
+          await target.context.addInitScript(
+            (origins: PlaywrightStorageState["origins"]) => {
+              for (const entry of origins) {
+                if (window.location.origin === entry.origin) {
+                  for (const item of entry.localStorage) {
+                    window.localStorage.setItem(item.name, item.value);
+                  }
+                }
+              }
+            },
+            storageState.origins,
+          );
+
+          let currentOrigin = "";
+          try {
+            currentOrigin = new URL(target.page.url()).origin;
+          } catch {
+            currentOrigin = "";
+          }
+
+          for (const originState of storageState.origins) {
+            if (currentOrigin === originState.origin) {
+              await target.page
+                .evaluate(
+                  (entries: Array<{ name: string; value: string }>) => {
+                    for (const entry of entries) {
+                      window.localStorage.setItem(entry.name, entry.value);
+                    }
+                  },
+                  originState.localStorage,
+                )
+                .catch(() => undefined);
+            }
+          }
+        }
+
+        if (
+          shouldReload &&
+          target.profile.id !== params.sourceDeviceId &&
+          /^https?:\/\//i.test(target.page.url())
+        ) {
+          await target.page
+            .reload({
+              timeout: this.navigationTimeoutMs,
+              waitUntil: "domcontentloaded",
+            })
+            .catch(() => undefined);
+
+          await target.page
+            .evaluate((cssText: string) => {
+              let style = document.getElementById(
+                "__virtualphones-emulation-style",
+              ) as HTMLStyleElement | null;
+              if (!style) {
+                style = document.createElement("style");
+                style.id = "__virtualphones-emulation-style";
+                (document.head ?? document.documentElement).appendChild(style);
+              }
+              if (style.textContent !== cssText) {
+                style.textContent = cssText;
+              }
+            }, target.emulationCss)
+            .catch(() => undefined);
+        }
+
+        await this.captureAndBroadcastFrame(target);
+      }),
+    );
+
+    const localStorageEntryCount = storageState.origins.reduce(
+      (sum, o) => sum + o.localStorage.length,
+      0,
+    );
+
+    const syncedDeviceIds = this.devices
+      .filter((device) => this.deviceSessions.has(device.id))
+      .map((device) => device.id);
+
+    return SyncAuthResultSchema.parse({
+      source: sourceLabel,
+      syncedDeviceIds,
+      cookieCount: storageState.cookies.length,
+      originCount: storageState.origins.length,
+      localStorageEntryCount,
+    });
+  }
+
   public async close(): Promise<void> {
     this.isClosing = true;
     this.isStarted = false;
@@ -810,7 +1108,19 @@ export class LiveWallSessionServer {
       });
     }
 
-    await this.navigateDeviceSession(deviceSession, this.targetUrl);
+    try {
+      await this.navigateDeviceSession(deviceSession, this.targetUrl);
+    } catch (error) {
+      if (!this.allowInitialNavigationFailure) {
+        throw error;
+      }
+      await page
+        .setContent(
+          `<!doctype html><html><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0e131d;color:#94a3b8;font-family:sans-serif;text-align:center;padding:24px;"><div><strong style="color:#f1f5f9">virtualphones Ready</strong><p style="font-size:13px;margin-top:8px;">Start your app at ${this.targetUrl} or enter any URL in Studio.</p></div></body></html>`,
+        )
+        .catch(() => undefined);
+      await this.captureAndBroadcastFrame(deviceSession);
+    }
 
     if (cdpSession) {
       await cdpSession
@@ -1067,6 +1377,72 @@ export class LiveWallSessionServer {
 
         case "ai:cursor": {
           this.updateAiCursor(message.cursor);
+          break;
+        }
+
+        case "mcp:get_pins": {
+          const snapshot = this.getSnapshot();
+          this.sendToClient(socket, {
+            type: "mcp:pins_result",
+            requestId: message.requestId,
+            pins: snapshot.pins,
+            targetUrl: snapshot.targetUrl,
+            activeDeviceIds: snapshot.activeDeviceIds,
+          });
+          break;
+        }
+
+        case "mcp:interact_device": {
+          try {
+            const result = await this.interactDevice({
+              deviceId: message.deviceId,
+              action: message.action,
+              x: message.x,
+              y: message.y,
+              selector: message.selector,
+              deltaX: message.deltaX,
+              deltaY: message.deltaY,
+              text: message.text,
+              key: message.key,
+              url: message.url,
+              label: message.label,
+            });
+            this.sendToClient(socket, {
+              type: "mcp:interact_result",
+              requestId: message.requestId,
+              result,
+            });
+          } catch (err) {
+            this.sendToClient(socket, {
+              type: "mcp:error",
+              requestId: message.requestId,
+              message:
+                err instanceof Error ? err.message : "interact_device failed",
+            });
+          }
+          break;
+        }
+
+        case "mcp:sync_auth": {
+          try {
+            const result = await this.syncAuth({
+              sourceDeviceId: message.sourceDeviceId,
+              storageStatePath: message.storageStatePath,
+              storageState: message.storageState,
+              reloadPages: message.reloadPages,
+            });
+            this.sendToClient(socket, {
+              type: "mcp:sync_auth_result",
+              requestId: message.requestId,
+              result,
+            });
+          } catch (err) {
+            this.sendToClient(socket, {
+              type: "mcp:error",
+              requestId: message.requestId,
+              message: err instanceof Error ? err.message : "sync_auth failed",
+            });
+          }
           break;
         }
 

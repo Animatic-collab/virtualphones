@@ -5,12 +5,24 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "virtualphones-mcp": "./dist/cli.js"
+  },
   "scripts": {
+    "start": "node ./dist/cli.js",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^3.24.2"
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@virtualphones/engine": "*",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@types/ws": "^8.18.2"
   }
 }

@@ -26,10 +26,17 @@ export {
   AiCursorActionSchema,
   AiCursorStateSchema,
   DEFAULT_ENGINE_WS_PORT,
+  DeviceLayoutAuditSchema,
   EngineServerMessageSchema,
+  InteractDeviceActionSchema,
+  InteractDeviceResultSchema,
   LiveSessionSnapshotSchema,
+  PlaywrightStorageStateSchema,
   STUDIO_PORT,
+  StorageStateCookieSchema,
+  StorageStateOriginSchema,
   StudioClientMessageSchema,
+  SyncAuthResultSchema,
   UserPinSchema,
   parseEngineServerMessage,
   parseStudioClientMessage,
@@ -41,8 +48,14 @@ export type {
   AiCursorAction,
   AiCursorState,
   EngineServerMessage,
+  InteractDeviceAction,
+  InteractDeviceResult,
   LiveSessionSnapshot,
+  PlaywrightStorageState,
+  StorageStateCookie,
+  StorageStateOrigin,
   StudioClientMessage,
+  SyncAuthResult,
   UserPin,
 } from "./protocol.js";
 
@@ -52,6 +65,7 @@ export {
   DeviceWallManager,
   TOUCH_TARGET_MIN_PX,
   WallRunOptionsSchema,
+  evaluatePageLayoutAudit,
 } from "./wall-manager.js";
 
 export type {
@@ -69,4 +83,8 @@ export type {
 } from "./wall-manager.js";
 
 export { LiveWallSessionServer } from "./live-session.js";
-export type { LiveWallSessionOptions } from "./live-session.js";
+export type {
+  InteractDeviceParams,
+  LiveWallSessionOptions,
+  SyncAuthParams,
+} from "./live-session.js";

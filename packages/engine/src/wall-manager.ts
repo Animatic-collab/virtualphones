@@ -501,6 +501,25 @@ export class DeviceWallManager {
       networkPresetApplied: NetworkPreset;
     },
   ): Promise<DeviceLayoutAudit> {
+    return DeviceWallManager.evaluatePageLayoutAudit(page, profile, cdpState);
+  }
+
+  public static async evaluatePageLayoutAudit(
+    page: Page,
+    profile: DeviceProfile,
+    cdpState: {
+      cpuThrottleApplied: boolean;
+      networkPresetApplied: NetworkPreset;
+    } = {
+      cpuThrottleApplied:
+        profile.browser === "chromium" &&
+        profile.emulation.cpuThrottleMultiplier > 1,
+      networkPresetApplied:
+        profile.browser === "chromium"
+          ? profile.emulation.networkPreset
+          : "none",
+    },
+  ): Promise<DeviceLayoutAudit> {
     const checkTouchTargets =
       profile.viewport.hasTouch || profile.viewport.isMobile;
 
@@ -1051,3 +1070,6 @@ export class DeviceWallManager {
       .toFile(outputPath);
   }
 }
+
+export const evaluatePageLayoutAudit =
+  DeviceWallManager.evaluatePageLayoutAudit;
