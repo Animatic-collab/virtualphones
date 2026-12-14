@@ -24,7 +24,10 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
   const studio = useStudioSocket(socketOptions);
 
   const [urlInput, setUrlInput] = useState<string>(studio.targetUrl);
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [enabledDeviceIds, setEnabledDeviceIds] = useState<Set<string>>(
+    () => new Set(studio.devices.map((d) => d.id)),
+  );
+  const [showDevicePicker, setShowDevicePicker] = useState<boolean>(false);
   const [pinMode, setPinMode] = useState<boolean>(false);
   const [showSafeAreas, setShowSafeAreas] = useState<boolean>(true);
   const [showPinsDrawer, setShowPinsDrawer] = useState<boolean>(true);
@@ -46,6 +49,10 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
     setUrlInput(studio.targetUrl);
   }, [studio.targetUrl]);
 
+  useEffect(() => {
+    setEnabledDeviceIds(new Set(studio.devices.map((d) => d.id)));
+  }, [studio.devices]);
+
   const groupedDevices = useMemo(() => {
     const groups: Record<DeviceCategory, DeviceProfile[]> = {
       phone: [],
@@ -57,6 +64,41 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
     }
     return groups;
   }, [studio.devices]);
+
+  const toggleCategory = (category: DeviceCategory) => {
+    const idsInCategory = groupedDevices[category].map((d) => d.id);
+    if (idsInCategory.length === 0) {
+      return;
+    }
+    setEnabledDeviceIds((prev) => {
+      const next = new Set(prev);
+      const allEnabled = idsInCategory.every((id) => next.has(id));
+      for (const id of idsInCategory) {
+        if (allEnabled) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleSingleDevice = (deviceId: string) => {
+    setEnabledDeviceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(deviceId)) {
+        next.delete(deviceId);
+      } else {
+        next.add(deviceId);
+      }
+      return next;
+    });
+  };
+
+  const enableAllDevices = () => {
+    setEnabledDeviceIds(new Set(studio.devices.map((d) => d.id)));
+  };
 
   const pinsByDevice = useMemo(() => {
     const map: Record<string, typeof studio.pins> = {};
@@ -169,9 +211,19 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
     },
   ];
 
-  const visibleSections = sections.filter(
-    (s) => categoryFilter === "all" || s.category === categoryFilter,
+  const visibleSections = sections
+    .map((s) => ({
+      ...s,
+      items: s.items.filter((d) => enabledDeviceIds.has(d.id)),
+    }))
+    .filter((s) => s.items.length > 0);
+
+  const visibleDeviceCount = visibleSections.reduce(
+    (sum, s) => sum + s.items.length,
+    0,
   );
+  const allDevicesEnabled =
+    studio.devices.length > 0 && visibleDeviceCount === studio.devices.length;
 
   const focusedDevice = studio.devices.find((d) => d.id === focusedDeviceId);
 
@@ -228,41 +280,135 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
           </button>
         </form>
 
-        {/* Category Filter + Interactive Mode Toggles + Zoom */}
+        {/* Category & Individual Device Filter Bar + Mode Toggles + Zoom */}
         <div className="flex flex-wrap items-center gap-2">
           <nav
             aria-label="Device category filter"
             className="flex items-center rounded-md border border-white/10 bg-[#0c1018] p-0.5 text-xs"
           >
+            <button
+              id="filter-all"
+              data-testid="filter-all"
+              type="button"
+              aria-pressed={allDevicesEnabled}
+              onClick={enableAllDevices}
+              className={`rounded px-2.5 py-1 font-medium transition ${
+                allDevicesEnabled
+                  ? "bg-slate-800 text-slate-100"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              All ({studio.devices.length})
+            </button>
             {(
               [
-                { id: "all", label: `All (${studio.devices.length})` },
-                { id: "phone", label: `Phones (${groupedDevices.phone.length})` },
-                {
-                  id: "tablet",
-                  label: `Tablets (${groupedDevices.tablet.length})`,
-                },
-                {
-                  id: "monitor",
-                  label: `Monitors (${groupedDevices.monitor.length})`,
-                },
+                { id: "phone", label: "Phones" },
+                { id: "tablet", label: "Tablets" },
+                { id: "monitor", label: "Monitors" },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                id={`filter-${tab.id}`}
-                type="button"
-                onClick={() => setCategoryFilter(tab.id)}
-                className={`rounded px-2.5 py-1 font-medium transition ${
-                  categoryFilter === tab.id
-                    ? "bg-slate-800 text-slate-100"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((cat) => {
+              const items = groupedDevices[cat.id];
+              const enabledInCat = items.filter((d) =>
+                enabledDeviceIds.has(d.id),
+              ).length;
+              const isCatActive = items.length > 0 && enabledInCat > 0;
+              return (
+                <button
+                  key={cat.id}
+                  id={`filter-${cat.id}`}
+                  data-testid={`filter-${cat.id}`}
+                  type="button"
+                  aria-pressed={isCatActive}
+                  onClick={() => toggleCategory(cat.id)}
+                  className={`rounded px-2.5 py-1 font-medium transition ${
+                    isCatActive
+                      ? "bg-slate-800 text-slate-100"
+                      : "text-slate-500 line-through hover:text-slate-300"
+                  }`}
+                >
+                  {cat.label} ({enabledInCat}/{items.length})
+                </button>
+              );
+            })}
           </nav>
+
+          {/* Individual Device Picker Popover */}
+          <div className="relative">
+            <button
+              id="toggle-device-picker"
+              data-testid="toggle-device-picker"
+              type="button"
+              aria-expanded={showDevicePicker}
+              onClick={() => setShowDevicePicker((prev) => !prev)}
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                showDevicePicker || !allDevicesEnabled
+                  ? "border-teal-500/50 bg-teal-500/10 text-teal-200"
+                  : "border-white/10 bg-[#0c1018] text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              Devices ({visibleDeviceCount}/{studio.devices.length})
+            </button>
+
+            {showDevicePicker && (
+              <div
+                id="device-picker-popover"
+                data-testid="device-picker-popover"
+                className="absolute right-0 top-9 z-40 w-72 rounded-lg border border-white/15 bg-[#121721] p-3 shadow-2xl"
+              >
+                <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="text-xs font-semibold text-slate-200">
+                    Visible Devices
+                  </span>
+                  <button
+                    type="button"
+                    onClick={enableAllDevices}
+                    className="text-[11px] text-teal-300 hover:text-teal-200"
+                  >
+                    Select all
+                  </button>
+                </div>
+                <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                  {sections.map(
+                    (sec) =>
+                      sec.items.length > 0 && (
+                        <div key={sec.category}>
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            {sec.title}
+                          </div>
+                          <div className="space-y-1">
+                            {sec.items.map((dev) => {
+                              const checked = enabledDeviceIds.has(dev.id);
+                              return (
+                                <label
+                                  key={dev.id}
+                                  className="flex cursor-pointer items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-white/5"
+                                >
+                                  <span className="flex items-center gap-2 truncate text-slate-200">
+                                    <input
+                                      type="checkbox"
+                                      data-testid={`device-toggle-${dev.id}`}
+                                      checked={checked}
+                                      onChange={() =>
+                                        toggleSingleDevice(dev.id)
+                                      }
+                                      className="accent-teal-500"
+                                    />
+                                    <span className="truncate">{dev.name}</span>
+                                  </span>
+                                  <span className="font-mono-code text-[10px] text-slate-500">
+                                    {dev.viewport.width}×{dev.viewport.height}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ),
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Sync Input Toggle */}
           <button

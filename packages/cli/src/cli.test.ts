@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import {
   resolveBundledSkillPath,
+  resolveFilteredDevices,
   runAuditCommand,
   runInitCommand,
   runStudioCommand,
@@ -194,4 +195,54 @@ describe("@virtualphones/cli", () => {
     },
     30_000,
   );
+
+  it("parses and validates --devices and --category flags against DEVICE_REGISTRY", () => {
+    // Default (no flags) -> all 15 devices
+    expect(resolveFilteredDevices({})).toHaveLength(15);
+
+    // Single category
+    const phones = resolveFilteredDevices({ categoryFlag: "phone" });
+    expect(phones).toHaveLength(5);
+    expect(phones.every((d) => d.category === "phone")).toBe(true);
+
+    // Comma-separated categories
+    const mobileDevices = resolveFilteredDevices({
+      categoryFlag: "phone,tablet",
+    });
+    expect(mobileDevices).toHaveLength(10);
+
+    // Explicit --devices list
+    const explicit = resolveFilteredDevices({
+      devicesFlag: "iphone-16-pro, budget-windows-laptop-15",
+    });
+    expect(explicit.map((d) => d.id)).toEqual([
+      "iphone-16-pro",
+      "budget-windows-laptop-15",
+    ]);
+
+    // Combined intersection
+    const combined = resolveFilteredDevices({
+      categoryFlag: "monitor",
+      devicesFlag: "iphone-16-pro,budget-windows-laptop-15",
+    });
+    expect(combined.map((d) => d.id)).toEqual(["budget-windows-laptop-15"]);
+
+    // Invalid category throws clear error
+    expect(() =>
+      resolveFilteredDevices({ categoryFlag: "smartwatch" }),
+    ).toThrow(/Unknown category/);
+
+    // Unknown device ID throws clear error
+    expect(() =>
+      resolveFilteredDevices({ devicesFlag: "non-existent-phone" }),
+    ).toThrow(/Unknown device ID/);
+
+    // Empty intersection throws clear error
+    expect(() =>
+      resolveFilteredDevices({
+        categoryFlag: "tablet",
+        devicesFlag: "iphone-16-pro",
+      }),
+    ).toThrow(/No devices matched/);
+  });
 });

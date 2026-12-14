@@ -57,12 +57,17 @@ Verify `.mcp.json` and `.agents/skills/virtualphones/SKILL.md` were created.
 1. Inspect the current workspace (`package.json`, running processes/ports, or `.env`) to detect the project's local dev server port (for example `http://localhost:3000`, `http://localhost:5173`, `http://localhost:4321`, or `http://localhost:8080`).
 2. If no dev server URL can be inferred or reached, ask the user for their target URL.
 3. Once you have the URL, either:
-   - **Run an immediate 15-device layout audit**:
+   - **Run an immediate 15-device layout audit** (or filter with `--category` / `--devices`):
      ```bash
      "$HOME/.virtualphones/virtualphones" audit <URL> --out ./virtualphones-out
+     # Optional targeted audit:
+     "$HOME/.virtualphones/virtualphones" audit <URL> --category phone
+     "$HOME/.virtualphones/virtualphones" audit <URL> --devices iphone-16-pro,galaxy-s24-ultra
      ```
    - **And/or launch the live interactive Studio wall** (background daemon) at `http://127.0.0.1:4444`:
      ```bash
      "$HOME/.virtualphones/virtualphones" <URL>
+     # Or launch a focused subset:
+     "$HOME/.virtualphones/virtualphones" <URL> --category phone,tablet
      ```
 4. Report the installed paths, Studio URL (`http://127.0.0.1:4444`), and any layout issues or contact-sheet PNGs generated.
