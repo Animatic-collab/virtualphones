@@ -209,4 +209,77 @@ describe("virtualphones Studio UI", () => {
     fireEvent.click(screen.getByTestId("filter-all"));
     expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
   });
+
+  it("renders 1:1 iOS status bar & Safari bar on iPhone 16 Pro and iPhone SE, expands Dynamic Island on click/AI activity, and collapses Safari bar on scroll", () => {
+    const mockSocket = new MockStudioWebSocket();
+    render(<App createSocket={() => mockSocket} />);
+
+    act(() => {
+      mockSocket.open();
+    });
+
+    // Both iPhone 16 Pro and iPhone SE render iOS status bars (9:41) and Safari bars
+    const ip16Status = screen.getByTestId("ios-status-bar-iphone-16-pro");
+    const ipSeStatus = screen.getByTestId("ios-status-bar-iphone-se");
+    expect(ip16Status.textContent).toContain("9:41");
+    expect(ipSeStatus.textContent).toContain("9:41");
+
+    const ip16Safari = screen.getByTestId("ios-safari-bar-iphone-16-pro");
+    const ipSeSafari = screen.getByTestId("ios-safari-bar-iphone-se");
+    expect(ip16Safari.getAttribute("data-collapsed")).toBe("false");
+    expect(ipSeSafari.getAttribute("data-collapsed")).toBe("false");
+
+    // Clicking Dynamic Island toggles Quick-Inspect card without triggering a viewport click
+    const clicksBefore = mockSocket.sentMessages.filter(
+      (m) => m.type === "input:click",
+    ).length;
+    const dynamicIsland = screen.getByTestId("dynamic-island-iphone-16-pro");
+    fireEvent.click(dynamicIsland);
+
+    const inspectCard = screen.getByTestId(
+      "dynamic-island-inspect-iphone-16-pro",
+    );
+    expect(inspectCard.textContent).toContain("402×874");
+    expect(inspectCard.textContent).toContain("DPR 3x");
+    expect(inspectCard.textContent).toContain("safe-area-inset-top: 59px");
+    expect(inspectCard.textContent).toContain("bottom: 34px");
+    expect(inspectCard.textContent).toContain("webkit");
+
+    const clicksAfter = mockSocket.sentMessages.filter(
+      (m) => m.type === "input:click",
+    ).length;
+    expect(clicksAfter).toBe(clicksBefore);
+
+    // Close Quick-Inspect and emit AI cursor activity -> Dynamic Island shows Live Activity pill
+    fireEvent.click(dynamicIsland);
+    expect(
+      screen.queryByTestId("dynamic-island-inspect-iphone-16-pro"),
+    ).toBeNull();
+
+    act(() => {
+      mockSocket.emitServerMessage({
+        type: "ai:cursor_updated",
+        cursor: {
+          deviceId: "iphone-16-pro",
+          x: 150,
+          y: 300,
+          action: "click",
+          label: "AI • Tapping Checkout",
+          visible: true,
+          updatedAt: Date.now(),
+        },
+      });
+    });
+
+    const aiPill = screen.getByTestId("dynamic-island-ai-iphone-16-pro");
+    expect(aiPill.textContent).toContain("AI • Tapping Checkout");
+
+    // Scroll down collapses Safari bar; scroll up restores it
+    const ip16Viewport = screen.getByTestId("device-viewport-iphone-16-pro");
+    fireEvent.wheel(ip16Viewport, { deltaY: 120 });
+    expect(ip16Safari.getAttribute("data-collapsed")).toBe("true");
+
+    fireEvent.wheel(ip16Viewport, { deltaY: -120 });
+    expect(ip16Safari.getAttribute("data-collapsed")).toBe("false");
+  });
 });

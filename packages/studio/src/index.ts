@@ -26,6 +26,8 @@ export { App } from "./App.js";
 export type { CategoryFilter } from "./App.js";
 export { DeviceFrame, computeDisplayDimensions } from "./components/DeviceFrame.js";
 export type { DeviceFrameProps } from "./components/DeviceFrame.js";
+export { IosDeviceChrome } from "./components/IosDeviceChrome.js";
+export type { IosDeviceChromeProps } from "./components/IosDeviceChrome.js";
 export { resolveDefaultWsUrl, useStudioSocket } from "./hooks/useStudioSocket.js";
 export type {
   ConnectionStatus,

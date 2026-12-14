@@ -18,6 +18,7 @@ import {
   type DeviceProfile,
   type NetworkPreset,
 } from "./devices.js";
+import { applySafeAreaEmulationOnPage } from "./safe-area-emulation.js";
 
 export const TOUCH_TARGET_MIN_PX = 44;
 export const DEFAULT_WALL_CONCURRENCY = 5;
@@ -443,8 +444,8 @@ export class DeviceWallManager {
         waitUntil,
       });
 
-      // Ensure emulation stylesheet is attached even if document replaced <head>
-      await this.ensureEmulationStyle(page, emulationCss);
+      // Ensure emulation stylesheet and env(safe-area-inset-*) polyfill are attached
+      await applySafeAreaEmulationOnPage(page, profile, emulationCss);
 
       const audit = await this.evaluateLayoutAudit(page, profile, {
         cpuThrottleApplied,
@@ -472,25 +473,6 @@ export class DeviceWallManager {
         await context.close().catch(() => undefined);
       }
     }
-  }
-
-  private async ensureEmulationStyle(
-    page: Page,
-    emulationCss: string,
-  ): Promise<void> {
-    await page.evaluate((cssText: string) => {
-      let style = document.getElementById(
-        "__virtualphones-emulation-style",
-      ) as HTMLStyleElement | null;
-      if (!style) {
-        style = document.createElement("style");
-        style.id = "__virtualphones-emulation-style";
-        (document.head ?? document.documentElement).appendChild(style);
-      }
-      if (style.textContent !== cssText) {
-        style.textContent = cssText;
-      }
-    }, emulationCss);
   }
 
   private async evaluateLayoutAudit(
