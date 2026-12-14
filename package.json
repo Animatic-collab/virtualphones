@@ -7,10 +7,12 @@
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build -w @virtualphones/engine && npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "start:mcp": "node packages/mcp-server/dist/cli.js",
+    "start:studio": "node packages/engine/dist/studio-launcher.js"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

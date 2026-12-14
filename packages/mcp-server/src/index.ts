@@ -1,14 +1,25 @@
-import { z } from "zod";
+export {
+  GetUserPinsInputSchema,
+  InspectWallInputSchema,
+  InteractDeviceInputSchema,
+  MCP_TOOL_NAMES,
+  SyncAuthInputSchema,
+  validateSyncAuthInput,
+} from "./schemas.js";
 
-export const MCP_TOOL_NAMES = [
-  "inspect_wall",
-  "interact_device",
-  "get_user_pins",
-  "sync_auth",
-] as const;
+export type {
+  GetUserPinsInput,
+  InspectWallInput,
+  InteractDeviceInput,
+  McpToolName,
+  SyncAuthInput,
+} from "./schemas.js";
 
-export const InspectWallInputSchema = z.object({
-  url: z.string().url(),
-});
+export {
+  VirtualPhonesMcpController,
+  createVirtualPhonesMcpServer,
+} from "./server.js";
 
-export type InspectWallInput = z.infer<typeof InspectWallInputSchema>;
+export type { VirtualPhonesMcpServerOptions } from "./server.js";
+
+export { startMcpStdioServer } from "./cli.js";

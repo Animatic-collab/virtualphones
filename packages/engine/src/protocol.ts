@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DeviceProfileSchema } from "./devices.js";
+import { DeviceProfileSchema, NetworkPresetSchema } from "./devices.js";
 
 export const STUDIO_PORT = 4444;
 export const DEFAULT_ENGINE_WS_PORT = 4445;
@@ -54,6 +54,148 @@ export const LiveSessionSnapshotSchema = z
   .strict();
 
 export type LiveSessionSnapshot = z.infer<typeof LiveSessionSnapshotSchema>;
+
+export const StorageStateCookieSchema = z
+  .object({
+    name: z.string().min(1),
+    value: z.string(),
+    domain: z.string().min(1),
+    path: z.string().min(1),
+    expires: z.number(),
+    httpOnly: z.boolean(),
+    secure: z.boolean(),
+    sameSite: z.enum(["Strict", "Lax", "None"]),
+  })
+  .strict();
+
+export type StorageStateCookie = z.infer<typeof StorageStateCookieSchema>;
+
+export const StorageStateOriginSchema = z
+  .object({
+    origin: z.string().min(1),
+    localStorage: z.array(
+      z
+        .object({
+          name: z.string(),
+          value: z.string(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type StorageStateOrigin = z.infer<typeof StorageStateOriginSchema>;
+
+export const PlaywrightStorageStateSchema = z
+  .object({
+    cookies: z.array(StorageStateCookieSchema),
+    origins: z.array(StorageStateOriginSchema),
+  })
+  .strict();
+
+export type PlaywrightStorageState = z.infer<
+  typeof PlaywrightStorageStateSchema
+>;
+
+export const InteractDeviceActionSchema = z.enum([
+  "click",
+  "scroll",
+  "type",
+  "navigate",
+]);
+
+export type InteractDeviceAction = z.infer<typeof InteractDeviceActionSchema>;
+
+const BoundingRectSnapshotSchema = z
+  .object({
+    left: z.number(),
+    top: z.number(),
+    right: z.number(),
+    bottom: z.number(),
+    width: z.number(),
+    height: z.number(),
+  })
+  .strict();
+
+export const DeviceLayoutAuditSchema = z
+  .object({
+    passed: z.boolean(),
+    horizontalOverflow: z
+      .object({
+        hasOverflow: z.boolean(),
+        scrollWidth: z.number(),
+        innerWidth: z.number(),
+        clientWidth: z.number(),
+        scrollbarWidthPx: z.number(),
+        overflowPx: z.number(),
+      })
+      .strict(),
+    offscreenElements: z.array(
+      z
+        .object({
+          selector: z.string(),
+          tagName: z.string(),
+          reason: z.enum(["extends-right", "extends-left", "clipped-content"]),
+          rect: BoundingRectSnapshotSchema,
+        })
+        .strict(),
+    ),
+    smallTouchTargets: z.array(
+      z
+        .object({
+          selector: z.string(),
+          tagName: z.string(),
+          width: z.number(),
+          height: z.number(),
+          minRequiredPx: z.number(),
+          rect: BoundingRectSnapshotSchema,
+        })
+        .strict(),
+    ),
+    emulation: z
+      .object({
+        safeAreaCssVars: z
+          .object({
+            top: z.string(),
+            right: z.string(),
+            bottom: z.string(),
+            left: z.string(),
+          })
+          .strict(),
+        measuredScrollbarWidthPx: z.number(),
+        cpuThrottleApplied: z.boolean(),
+        networkPresetApplied: NetworkPresetSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const InteractDeviceResultSchema = z
+  .object({
+    deviceId: z.string().min(1),
+    deviceName: z.string().min(1),
+    action: InteractDeviceActionSchema,
+    url: z.string(),
+    cursor: AiCursorStateSchema,
+    screenshotBase64: z.string().min(1),
+    mimeType: z.literal("image/png"),
+    audit: DeviceLayoutAuditSchema,
+  })
+  .strict();
+
+export type InteractDeviceResult = z.infer<typeof InteractDeviceResultSchema>;
+
+export const SyncAuthResultSchema = z
+  .object({
+    source: z.string().min(1),
+    syncedDeviceIds: z.array(z.string().min(1)),
+    cookieCount: z.number().int().nonnegative(),
+    originCount: z.number().int().nonnegative(),
+    localStorageEntryCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type SyncAuthResult = z.infer<typeof SyncAuthResultSchema>;
 
 // Client (Studio / MCP) -> Engine WebSocket messages
 export const StudioClientMessageSchema = z.discriminatedUnion("type", [
@@ -140,6 +282,39 @@ export const StudioClientMessageSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      type: z.literal("mcp:get_pins"),
+      requestId: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:interact_device"),
+      requestId: z.string().min(1),
+      deviceId: z.string().min(1),
+      action: InteractDeviceActionSchema,
+      x: z.number().finite().optional(),
+      y: z.number().finite().optional(),
+      selector: z.string().min(1).optional(),
+      deltaX: z.number().finite().optional(),
+      deltaY: z.number().finite().optional(),
+      text: z.string().optional(),
+      key: z.string().min(1).optional(),
+      url: z.string().url().optional(),
+      label: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:sync_auth"),
+      requestId: z.string().min(1),
+      sourceDeviceId: z.string().min(1).optional(),
+      storageStatePath: z.string().min(1).optional(),
+      storageState: PlaywrightStorageStateSchema.optional(),
+      reloadPages: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal("ping"),
       timestamp: z.number().int().nonnegative().optional(),
     })
@@ -214,6 +389,36 @@ export const EngineServerMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("ai:cursor_updated"),
       cursor: AiCursorStateSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:pins_result"),
+      requestId: z.string().min(1),
+      pins: z.array(UserPinSchema),
+      targetUrl: z.string(),
+      activeDeviceIds: z.array(z.string().min(1)),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:interact_result"),
+      requestId: z.string().min(1),
+      result: InteractDeviceResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:sync_auth_result"),
+      requestId: z.string().min(1),
+      result: SyncAuthResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:error"),
+      requestId: z.string().min(1),
+      message: z.string().min(1),
     })
     .strict(),
   z
