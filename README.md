@@ -99,7 +99,9 @@ npx playwright install chromium webkit
 
 ```bash
 ./virtualphones http://localhost:3000                 # Serve Studio (localhost:4444) + 15-device wall
+./virtualphones http://localhost:3000 --category phone # Launch only the 5 phone profiles in Studio
 ./virtualphones audit http://localhost:3000           # Run layout audit & stitch PNG contact sheets
+./virtualphones audit http://localhost:3000 --devices iphone-16-pro,budget-moto-g
 ./virtualphones init                                  # Configure .mcp.json + Antigravity skill in your repo
 ```
 

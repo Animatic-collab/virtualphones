@@ -28,6 +28,7 @@ When the `virtualphones` MCP server is connected, prefer these tools:
 If MCP tools are not connected, use the `virtualphones` CLI directly:
 
 - **One-command layout audit**: `virtualphones audit http://localhost:3000 --out ./virtualphones-out`
-- **Launch interactive Studio (`localhost:4444`)**: `virtualphones http://localhost:3000`
+- **Filter audit by category or devices**: `virtualphones audit http://localhost:3000 --category phone` or `virtualphones audit http://localhost:3000 --devices iphone-16-pro,galaxy-s24-ultra`
+- **Launch interactive Studio (`localhost:4444`)**: `virtualphones http://localhost:3000` (optionally `--category phone` or `--devices iphone-16-pro,ipad-mini`)
 - **Start MCP stdio server**: `virtualphones mcp`
 - **Initialize `.mcp.json` and this skill in a repo**: `virtualphones init`

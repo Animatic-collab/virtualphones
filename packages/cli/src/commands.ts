@@ -6,9 +6,12 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_ENGINE_WS_PORT,
   DEVICE_REGISTRY,
+  DeviceCategorySchema,
   DeviceWallManager,
   LiveWallSessionServer,
   STUDIO_PORT,
+  getDeviceById,
+  type DeviceCategory,
   type DeviceProfile,
   type WallRunResult,
 } from "@virtualphones/engine";
@@ -45,6 +48,81 @@ export function resolveBundledSkillPath(rootDir = resolvePackageRoot()): string 
 
 export function resolveCliEntryPath(rootDir = resolvePackageRoot()): string {
   return path.join(rootDir, "packages/cli/dist/index.js");
+}
+
+export const DeviceSelectionInputSchema = z
+  .object({
+    devicesFlag: z.string().min(1).optional(),
+    categoryFlag: z.string().min(1).optional(),
+  })
+  .strict();
+
+export function resolveFilteredDevices(input: {
+  devicesFlag?: string;
+  categoryFlag?: string;
+}): readonly DeviceProfile[] {
+  const parsed = DeviceSelectionInputSchema.parse(input);
+  let selected: readonly DeviceProfile[] = DEVICE_REGISTRY;
+
+  if (parsed.categoryFlag) {
+    const rawCategories = parsed.categoryFlag
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    if (rawCategories.length === 0) {
+      throw new Error(
+        'Invalid --category value: expected "phone", "tablet", or "monitor".',
+      );
+    }
+
+    const categories = new Set<DeviceCategory>();
+    for (const raw of rawCategories) {
+      const catResult = DeviceCategorySchema.safeParse(raw);
+      if (!catResult.success) {
+        throw new Error(
+          `Unknown category "${raw}". Valid categories: phone, tablet, monitor.`,
+        );
+      }
+      categories.add(catResult.data);
+    }
+
+    selected = selected.filter((device) => categories.has(device.category));
+  }
+
+  if (parsed.devicesFlag) {
+    const rawIds = parsed.devicesFlag
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    if (rawIds.length === 0) {
+      throw new Error(
+        "Invalid --devices value: provide one or more comma-separated device IDs.",
+      );
+    }
+
+    const requestedIds = new Set<string>();
+    for (const id of rawIds) {
+      if (!getDeviceById(id)) {
+        const validIds = DEVICE_REGISTRY.map((d) => d.id).join(", ");
+        throw new Error(
+          `Unknown device ID "${id}". Valid device IDs: ${validIds}`,
+        );
+      }
+      requestedIds.add(id);
+    }
+
+    selected = selected.filter((device) => requestedIds.has(device.id));
+  }
+
+  if (selected.length === 0) {
+    throw new Error(
+      "No devices matched the combined --category and --devices filters.",
+    );
+  }
+
+  return selected;
 }
 
 export const AuditCommandOptionsSchema = z

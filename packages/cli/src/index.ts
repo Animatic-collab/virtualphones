@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
 import {
+  resolveFilteredDevices,
   runAuditCommand,
   runInitCommand,
   runMcpCommand,
@@ -9,8 +10,10 @@ import {
 
 export {
   AuditCommandOptionsSchema,
+  DeviceSelectionInputSchema,
   resolveBundledSkillPath,
   resolveCliEntryPath,
+  resolveFilteredDevices,
   resolvePackageRoot,
   resolveStudioDistDir,
   runAuditCommand,
@@ -31,11 +34,18 @@ function printUsage(): void {
   console.log(`virtualphones v0.1.0 — 15-device responsive wall & MCP bridge
 
 Usage:
-  virtualphones <url>                           Serve Studio UI (localhost:4444) + live 15-device wall
-  virtualphones audit <url> [--out <dir>]       Run layout audit & stitch phones/tablets/monitors PNG walls
+  virtualphones <url> [options]                 Serve Studio UI (localhost:4444) + live device wall
+  virtualphones audit <url> [options]           Run layout audit & stitch phones/tablets/monitors PNG walls
   virtualphones mcp                             Start the stdio MCP server
   virtualphones init                            Write .mcp.json and install .agents/skills/virtualphones/SKILL.md
-  virtualphones --help                          Show this help message`);
+  virtualphones --help                          Show this help message
+
+Options:
+  --devices <id1,id2,...>                       Filter to specific device IDs from DEVICE_REGISTRY
+  --category <phone|tablet|monitor>             Filter to a device category (or comma-separated list)
+  --out <dir>                                   Output directory for audit contact sheets (default: ./virtualphones-out)
+  --port <port>                                 Studio HTTP port (default: 4444)
+  --ws-port <port>                              Engine WebSocket port (default: 4445)`);
 }
 
 function getFlagValue(args: readonly string[], flag: string): string | undefined {
@@ -45,6 +55,30 @@ function getFlagValue(args: readonly string[], flag: string): string | undefined
   }
   const withEquals = args.find((arg) => arg.startsWith(`${flag}=`));
   return withEquals ? withEquals.slice(flag.length + 1) : undefined;
+}
+
+const VALUE_FLAGS = new Set([
+  "--devices",
+  "--category",
+  "--out",
+  "--port",
+  "--ws-port",
+  "--dir",
+  "--url",
+]);
+
+function findPositionalArg(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg.startsWith("-")) {
+      if (!arg.includes("=") && VALUE_FLAGS.has(arg)) {
+        i += 1;
+      }
+      continue;
+    }
+    return arg;
+  }
+  return undefined;
 }
 
 export async function runCli(argv: readonly string[]): Promise<void> {
@@ -81,21 +115,34 @@ export async function runCli(argv: readonly string[]): Promise<void> {
     return;
   }
 
+  const devicesFlag = getFlagValue(argv, "--devices");
+  const categoryFlag = getFlagValue(argv, "--category");
+  const filteredDevices = resolveFilteredDevices({
+    devicesFlag,
+    categoryFlag,
+  });
+
   if (subcommand === "audit") {
-    const url = rest.find((arg) => !arg.startsWith("-"));
+    const url = findPositionalArg(rest);
     if (!url) {
-      throw new Error("Usage: virtualphones audit <url> [--out ./virtualphones-out]");
+      throw new Error(
+        "Usage: virtualphones audit <url> [--out ./virtualphones-out] [--devices id1,id2] [--category phone|tablet|monitor]",
+      );
     }
     const outputDir = getFlagValue(rest, "--out") ?? "./virtualphones-out";
-    await runAuditCommand({ url, outputDir });
+    await runAuditCommand({
+      url,
+      outputDir,
+      devices: filteredDevices,
+    });
     return;
   }
 
   // Default: `virtualphones <url>` or `virtualphones studio <url>`
   const targetUrl =
     subcommand === "studio"
-      ? rest.find((arg) => !arg.startsWith("-"))
-      : subcommand;
+      ? findPositionalArg(rest)
+      : findPositionalArg(argv);
 
   const studioPortRaw = getFlagValue(argv, "--port");
   const wsPortRaw = getFlagValue(argv, "--ws-port");
@@ -103,10 +150,14 @@ export async function runCli(argv: readonly string[]): Promise<void> {
     targetUrl,
     studioPort: studioPortRaw ? Number(studioPortRaw) : undefined,
     wsPort: wsPortRaw ? Number(wsPortRaw) : undefined,
+    devices: filteredDevices,
   });
 
   console.error(
     `[virtualphones] Studio UI:  ${session.studioUrl} (with live WebSocket at ${session.wsUrl})`,
+  );
+  console.error(
+    `[virtualphones] Devices:    ${filteredDevices.length} active (${filteredDevices.map((d) => d.id).join(", ")})`,
   );
   console.error(
     `[virtualphones] Target URL: ${targetUrl ?? "http://localhost:3000"}`,

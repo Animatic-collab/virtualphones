@@ -179,4 +179,34 @@ describe("virtualphones Studio UI", () => {
     const aiCursorOverlay = screen.getByTestId("ai-cursor-iphone-16-pro");
     expect(aiCursorOverlay.textContent).toContain("AI • Testing CTA");
   });
+
+  it("toggles whole categories and individual devices on and off live in the header", () => {
+    const mockSocket = new MockStudioWebSocket();
+    render(<App createSocket={() => mockSocket} />);
+
+    // Initially all 15 devices are visible
+    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
+    expect(screen.getByTestId("device-card-ipad-mini")).toBeDefined();
+
+    // Toggle Phones category OFF -> all phones disappear while tablets remain
+    fireEvent.click(screen.getByTestId("filter-phone"));
+    expect(screen.queryByTestId("device-card-iphone-se")).toBeNull();
+    expect(screen.getByTestId("device-card-ipad-mini")).toBeDefined();
+
+    // Toggle Phones category back ON
+    fireEvent.click(screen.getByTestId("filter-phone"));
+    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
+
+    // Open individual device picker and toggle off iPhone SE only
+    fireEvent.click(screen.getByTestId("toggle-device-picker"));
+    expect(screen.getByTestId("device-picker-popover")).toBeDefined();
+
+    fireEvent.click(screen.getByTestId("device-toggle-iphone-se"));
+    expect(screen.queryByTestId("device-card-iphone-se")).toBeNull();
+    expect(screen.getByTestId("device-card-iphone-16-pro")).toBeDefined();
+
+    // Click All to restore all 15 devices
+    fireEvent.click(screen.getByTestId("filter-all"));
+    expect(screen.getByTestId("device-card-iphone-se")).toBeDefined();
+  });
 });
