@@ -4,6 +4,7 @@ import {
 } from "@virtualphones/engine/devices";
 import {
   DEFAULT_ENGINE_WS_PORT,
+  DEFAULT_STUDIO_DEVICE_IDS,
   parseEngineServerMessage,
   serializeStudioClientMessage,
   type AiCursorState,
@@ -74,7 +75,7 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
   const [devices, setDevices] =
     useState<readonly DeviceProfile[]>(DEVICE_REGISTRY);
   const [activeDeviceIds, setActiveDeviceIds] = useState<Set<string>>(
-    () => new Set(DEVICE_REGISTRY.map((d) => d.id)),
+    () => new Set<string>(DEFAULT_STUDIO_DEVICE_IDS),
   );
   const [frames, setFrames] = useState<Record<string, StreamedDeviceFrame>>({});
   const [pins, setPins] = useState<UserPin[]>([]);
@@ -153,6 +154,10 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
             }
             case "session:sync_input_changed": {
               setSyncInputState(msg.enabled);
+              break;
+            }
+            case "session:devices_changed": {
+              setActiveDeviceIds(new Set(msg.activeDeviceIds));
               break;
             }
             case "session:url_changed": {
@@ -262,6 +267,30 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
     (enabled: boolean) => {
       setSyncInputState(enabled);
       sendMessage({ type: "session:set_sync_input", enabled });
+    },
+    [sendMessage],
+  );
+
+  const setActiveDevices = useCallback(
+    (deviceIds: string[]) => {
+      setActiveDeviceIds(new Set(deviceIds));
+      sendMessage({ type: "session:set_devices", deviceIds });
+    },
+    [sendMessage],
+  );
+
+  const toggleDevice = useCallback(
+    (deviceId: string, enabled: boolean) => {
+      setActiveDeviceIds((prev) => {
+        const next = new Set(prev);
+        if (enabled) {
+          next.add(deviceId);
+        } else {
+          next.delete(deviceId);
+        }
+        return next;
+      });
+      sendMessage({ type: "session:toggle_device", deviceId, enabled });
     },
     [sendMessage],
   );
@@ -405,6 +434,8 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
     pendingInspection,
     lastError,
     setSyncInput,
+    setActiveDevices,
+    toggleDevice,
     sendClick,
     sendScroll,
     sendType,

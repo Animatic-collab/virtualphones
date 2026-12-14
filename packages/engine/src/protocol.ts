@@ -4,6 +4,12 @@ import { DeviceProfileSchema, NetworkPresetSchema } from "./devices.js";
 export const STUDIO_PORT = 4444;
 export const DEFAULT_ENGINE_WS_PORT = 4445;
 
+export const DEFAULT_STUDIO_DEVICE_IDS = [
+  "iphone-16-pro",
+  "galaxy-s24-ultra",
+  "macbook-air-13",
+] as const;
+
 export const UserPinSchema = z
   .object({
     id: z.string().min(1),
@@ -212,6 +218,19 @@ export const StudioClientMessageSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      type: z.literal("session:set_devices"),
+      deviceIds: z.array(z.string().min(1)),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:toggle_device"),
+      deviceId: z.string().min(1),
+      enabled: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal("input:click"),
       deviceId: z.string().min(1),
       x: z.number().finite(),
@@ -335,6 +354,12 @@ export const EngineServerMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("session:sync_input_changed"),
       enabled: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:devices_changed"),
+      activeDeviceIds: z.array(z.string().min(1)),
     })
     .strict(),
   z

@@ -24,15 +24,14 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
   const studio = useStudioSocket(socketOptions);
 
   const [urlInput, setUrlInput] = useState<string>(studio.targetUrl);
-  const [enabledDeviceIds, setEnabledDeviceIds] = useState<Set<string>>(
-    () => new Set(studio.devices.map((d) => d.id)),
-  );
   const [showDevicePicker, setShowDevicePicker] = useState<boolean>(false);
   const [pinMode, setPinMode] = useState<boolean>(false);
-  const [showSafeAreas, setShowSafeAreas] = useState<boolean>(true);
+  const [showSafeAreas, setShowSafeAreas] = useState<boolean>(false);
   const [showPinsDrawer, setShowPinsDrawer] = useState<boolean>(true);
   const [focusedDeviceId, setFocusedDeviceId] = useState<string>("iphone-16-pro");
   const [quickTypeText, setQuickTypeText] = useState<string>("");
+
+  const enabledDeviceIds = studio.activeDeviceIds;
 
   // Canvas Zoom & Pan State
   const [zoom, setZoom] = useState<number>(0.85);
@@ -48,10 +47,6 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
   useEffect(() => {
     setUrlInput(studio.targetUrl);
   }, [studio.targetUrl]);
-
-  useEffect(() => {
-    setEnabledDeviceIds(new Set(studio.devices.map((d) => d.id)));
-  }, [studio.devices]);
 
   const groupedDevices = useMemo(() => {
     const groups: Record<DeviceCategory, DeviceProfile[]> = {
@@ -70,34 +65,32 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
     if (idsInCategory.length === 0) {
       return;
     }
-    setEnabledDeviceIds((prev) => {
-      const next = new Set(prev);
-      const allEnabled = idsInCategory.every((id) => next.has(id));
-      for (const id of idsInCategory) {
-        if (allEnabled) {
-          next.delete(id);
-        } else {
-          next.add(id);
-        }
+    const next = new Set(enabledDeviceIds);
+    const anyEnabled = idsInCategory.some((id) => next.has(id));
+    for (const id of idsInCategory) {
+      if (anyEnabled) {
+        next.delete(id);
+      } else {
+        next.add(id);
       }
-      return next;
-    });
+    }
+    studio.setActiveDevices(Array.from(next));
   };
 
   const toggleSingleDevice = (deviceId: string) => {
-    setEnabledDeviceIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(deviceId)) {
-        next.delete(deviceId);
-      } else {
-        next.add(deviceId);
-      }
-      return next;
-    });
+    const nextEnabled = !enabledDeviceIds.has(deviceId);
+    studio.toggleDevice(deviceId, nextEnabled);
+  };
+
+  const applyPreset = (deviceIds: readonly string[]) => {
+    const validIds = deviceIds.filter((id) =>
+      studio.devices.some((d) => d.id === id),
+    );
+    studio.setActiveDevices(validIds);
   };
 
   const enableAllDevices = () => {
-    setEnabledDeviceIds(new Set(studio.devices.map((d) => d.id)));
+    studio.setActiveDevices(studio.devices.map((d) => d.id));
   };
 
   const pinsByDevice = useMemo(() => {
@@ -256,83 +249,32 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
           </span>
         </div>
 
-        {/* Target URL Omni-Bar */}
-        <form
-          id="studio-url-form"
-          onSubmit={handleNavigateSubmit}
-          className="flex min-w-[280px] max-w-md flex-1 items-center gap-1.5"
-        >
-          <input
-            id="studio-url-input"
-            type="text"
-            aria-label="Target URL"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="http://localhost:3000"
-            className="font-mono-code w-full rounded-md border border-white/10 bg-[#0b0e14] px-3 py-1.5 text-xs text-slate-100 outline-none transition focus:border-teal-500"
-          />
-          <button
-            id="studio-navigate-btn"
-            type="submit"
-            className="rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
+        {/* Target URL Omni-Bar + Prominent Pick Devices & Presets */}
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <form
+            id="studio-url-form"
+            onSubmit={handleNavigateSubmit}
+            className="flex min-w-[240px] max-w-sm flex-1 items-center gap-1.5"
           >
-            Go
-          </button>
-        </form>
-
-        {/* Category & Individual Device Filter Bar + Mode Toggles + Zoom */}
-        <div className="flex flex-wrap items-center gap-2">
-          <nav
-            aria-label="Device category filter"
-            className="flex items-center rounded-md border border-white/10 bg-[#0c1018] p-0.5 text-xs"
-          >
+            <input
+              id="studio-url-input"
+              type="text"
+              aria-label="Target URL"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="http://localhost:3000"
+              className="font-mono-code w-full rounded-md border border-white/10 bg-[#0b0e14] px-3 py-1.5 text-xs text-slate-100 outline-none transition focus:border-teal-500"
+            />
             <button
-              id="filter-all"
-              data-testid="filter-all"
-              type="button"
-              aria-pressed={allDevicesEnabled}
-              onClick={enableAllDevices}
-              className={`rounded px-2.5 py-1 font-medium transition ${
-                allDevicesEnabled
-                  ? "bg-slate-800 text-slate-100"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
+              id="studio-navigate-btn"
+              type="submit"
+              className="rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
             >
-              All ({studio.devices.length})
+              Go
             </button>
-            {(
-              [
-                { id: "phone", label: "Phones" },
-                { id: "tablet", label: "Tablets" },
-                { id: "monitor", label: "Monitors" },
-              ] as const
-            ).map((cat) => {
-              const items = groupedDevices[cat.id];
-              const enabledInCat = items.filter((d) =>
-                enabledDeviceIds.has(d.id),
-              ).length;
-              const isCatActive = items.length > 0 && enabledInCat > 0;
-              return (
-                <button
-                  key={cat.id}
-                  id={`filter-${cat.id}`}
-                  data-testid={`filter-${cat.id}`}
-                  type="button"
-                  aria-pressed={isCatActive}
-                  onClick={() => toggleCategory(cat.id)}
-                  className={`rounded px-2.5 py-1 font-medium transition ${
-                    isCatActive
-                      ? "bg-slate-800 text-slate-100"
-                      : "text-slate-500 line-through hover:text-slate-300"
-                  }`}
-                >
-                  {cat.label} ({enabledInCat}/{items.length})
-                </button>
-              );
-            })}
-          </nav>
+          </form>
 
-          {/* Individual Device Picker Popover */}
+          {/* Prominent Pick Devices Button + Popover */}
           <div className="relative">
             <button
               id="toggle-device-picker"
@@ -340,40 +282,60 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
               type="button"
               aria-expanded={showDevicePicker}
               onClick={() => setShowDevicePicker((prev) => !prev)}
-              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                showDevicePicker || !allDevicesEnabled
-                  ? "border-teal-500/50 bg-teal-500/10 text-teal-200"
-                  : "border-white/10 bg-[#0c1018] text-slate-300 hover:bg-slate-800"
-              }`}
+              className="rounded-md border border-teal-500/50 bg-teal-500/15 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/25"
             >
-              Devices ({visibleDeviceCount}/{studio.devices.length})
+              Pick Devices ({visibleDeviceCount}/{studio.devices.length})
             </button>
 
             {showDevicePicker && (
               <div
                 id="device-picker-popover"
                 data-testid="device-picker-popover"
-                className="absolute right-0 top-9 z-40 w-72 rounded-lg border border-white/15 bg-[#121721] p-3 shadow-2xl"
+                className="absolute left-0 top-10 z-40 w-80 rounded-lg border border-white/15 bg-[#121721] p-3 shadow-2xl"
               >
                 <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">
                   <span className="text-xs font-semibold text-slate-200">
-                    Visible Devices
+                    Active Devices ({visibleDeviceCount}/{studio.devices.length})
                   </span>
-                  <button
-                    type="button"
-                    onClick={enableAllDevices}
-                    className="text-[11px] text-teal-300 hover:text-teal-200"
-                  >
-                    Select all
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyPreset([
+                          "iphone-16-pro",
+                          "galaxy-s24-ultra",
+                          "macbook-air-13",
+                        ])
+                      }
+                      className="text-[11px] text-slate-400 hover:text-slate-200"
+                    >
+                      Fast 3
+                    </button>
+                    <button
+                      type="button"
+                      onClick={enableAllDevices}
+                      className="text-[11px] text-teal-300 hover:text-teal-200"
+                    >
+                      Select all
+                    </button>
+                  </div>
                 </div>
-                <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                <div className="studio-scrollbar max-h-72 space-y-3 overflow-y-auto pr-1">
                   {sections.map(
                     (sec) =>
                       sec.items.length > 0 && (
                         <div key={sec.category}>
-                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                            {sec.title}
+                          <div className="mb-1 flex items-center justify-between">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              {sec.title}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleCategory(sec.category)}
+                              className="text-[10px] text-slate-400 hover:text-teal-300"
+                            >
+                              Toggle {sec.title}
+                            </button>
                           </div>
                           <div className="space-y-1">
                             {sec.items.map((dev) => {
@@ -409,6 +371,88 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
               </div>
             )}
           </div>
+
+          {/* Quick Preset Pills */}
+          <div
+            aria-label="Quick device presets"
+            className="flex items-center gap-1 rounded-md border border-white/10 bg-[#0c1018] p-0.5 text-[11px]"
+          >
+            <button
+              id="preset-mobile-pair"
+              data-testid="preset-mobile-pair"
+              type="button"
+              onClick={() =>
+                applyPreset(["iphone-16-pro", "galaxy-s24-ultra"])
+              }
+              className="rounded px-2 py-1 font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            >
+              Mobile Pair (2)
+            </button>
+            <button
+              id="preset-phones"
+              data-testid="preset-phones"
+              type="button"
+              onClick={() =>
+                applyPreset(groupedDevices.phone.map((d) => d.id))
+              }
+              className="rounded px-2 py-1 font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            >
+              Phones ({groupedDevices.phone.length})
+            </button>
+            <button
+              id="filter-all"
+              data-testid="filter-all"
+              type="button"
+              aria-pressed={allDevicesEnabled}
+              onClick={enableAllDevices}
+              className={`rounded px-2 py-1 font-medium transition ${
+                allDevicesEnabled
+                  ? "bg-slate-800 text-slate-100"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              All ({studio.devices.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Category Filter + Interactive Mode Toggles + Zoom */}
+        <div className="flex flex-wrap items-center gap-2">
+          <nav
+            aria-label="Device category filter"
+            className="flex items-center rounded-md border border-white/10 bg-[#0c1018] p-0.5 text-xs"
+          >
+            {(
+              [
+                { id: "phone", label: "Phones" },
+                { id: "tablet", label: "Tablets" },
+                { id: "monitor", label: "Monitors" },
+              ] as const
+            ).map((cat) => {
+              const items = groupedDevices[cat.id];
+              const enabledInCat = items.filter((d) =>
+                enabledDeviceIds.has(d.id),
+              ).length;
+              const isCatActive = items.length > 0 && enabledInCat > 0;
+              return (
+                <button
+                  key={cat.id}
+                  id={`filter-${cat.id}`}
+                  data-testid={`filter-${cat.id}`}
+                  type="button"
+                  aria-pressed={isCatActive}
+                  onClick={() => toggleCategory(cat.id)}
+                  className={`rounded px-2 py-1 font-medium transition ${
+                    isCatActive
+                      ? "bg-slate-800 text-slate-100"
+                      : "text-slate-500 line-through hover:text-slate-300"
+                  }`}
+                >
+                  {cat.label} ({enabledInCat}/{items.length})
+                </button>
+              );
+            })}
+          </nav>
 
           {/* Sync Input Toggle */}
           <button
@@ -516,7 +560,7 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
           onMouseMove={handleCanvasMouseMove}
           onMouseUp={stopCanvasPan}
           onMouseLeave={stopCanvasPan}
-          className="studio-canvas-surface relative flex-1 overflow-auto p-8 cursor-grab active:cursor-grabbing"
+          className="studio-canvas-surface studio-scrollbar relative flex-1 overflow-auto p-8 cursor-grab active:cursor-grabbing"
         >
           {studio.lastError && (
             <div

@@ -76,6 +76,14 @@ jobs:
 
           npm --prefix "$STAGE" ci --omit=dev --no-fund --no-audit
 
+          # Replace workspace symlinks with real directories so Windows .zip archives work without junction repair
+          rm -rf "$STAGE/node_modules/@virtualphones"
+          for pkg in engine mcp-server studio cli; do
+            mkdir -p "$STAGE/node_modules/@virtualphones/$pkg"
+            cp "packages/$pkg/package.json" "$STAGE/node_modules/@virtualphones/$pkg/"
+            cp -r "packages/$pkg/dist" "$STAGE/node_modules/@virtualphones/$pkg/dist"
+          done
+
           mkdir -p release-artifacts
           tar -czf "release-artifacts/virtualphones-${TAG}.tar.gz" -C release-staging virtualphones
           (cd release-staging && zip -rq "../release-artifacts/virtualphones-${TAG}.zip" virtualphones)

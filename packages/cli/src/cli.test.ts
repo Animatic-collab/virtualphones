@@ -76,8 +76,11 @@ describe("@virtualphones/cli", () => {
       "utf8",
     );
 
+    const homeDir = path.join(tempDir, "fake-home");
+
     const result = await runInitCommand({
       projectDir,
+      homeDir,
       targetUrl: "http://localhost:5173",
     });
 
@@ -105,6 +108,13 @@ describe("@virtualphones/cli", () => {
     const sourceSkill = await readFile(resolveBundledSkillPath(), "utf8");
     expect(copiedSkill).toBe(sourceSkill);
     expect(copiedSkill).toContain("name: virtualphones");
+
+    // Global Antigravity skills (~/.agents/skills & ~/.gemini/antigravity/skills)
+    expect(result.globalSkillPaths).toHaveLength(2);
+    for (const globalSkillPath of result.globalSkillPaths) {
+      const globalContent = await readFile(globalSkillPath, "utf8");
+      expect(globalContent).toBe(sourceSkill);
+    }
   });
 
   it(

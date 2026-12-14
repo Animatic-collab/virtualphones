@@ -286,6 +286,45 @@ describe("LiveWallSessionServer streaming, synced input, pins, and AI cursor", (
       expect(cursorMsg.cursor.label).toBe("AI • Inspect CTA");
       expect(sessionServer.getAiCursors()).toHaveLength(1);
 
+      // Dynamically disable iphone-16-pro via session:toggle_device -> only galaxy-s24-ultra remains active
+      client.send(
+        serializeStudioClientMessage({
+          type: "session:toggle_device",
+          deviceId: "iphone-16-pro",
+          enabled: false,
+        }),
+      );
+      const shrunkMsg = await waitForMessage<"session:devices_changed">(
+        (m): m is Extract<
+          EngineServerMessage,
+          { type: "session:devices_changed" }
+        > =>
+          m.type === "session:devices_changed" &&
+          m.activeDeviceIds.length === 1,
+      );
+      expect(shrunkMsg.activeDeviceIds).toEqual(["galaxy-s24-ultra"]);
+      expect(sessionServer.getActiveDeviceIds()).toEqual(["galaxy-s24-ultra"]);
+
+      // Re-enable both via session:set_devices
+      client.send(
+        serializeStudioClientMessage({
+          type: "session:set_devices",
+          deviceIds: ["iphone-16-pro", "galaxy-s24-ultra"],
+        }),
+      );
+      const restoredMsg = await waitForMessage<"session:devices_changed">(
+        (m): m is Extract<
+          EngineServerMessage,
+          { type: "session:devices_changed" }
+        > =>
+          m.type === "session:devices_changed" &&
+          m.activeDeviceIds.length === 2,
+      );
+      expect(restoredMsg.activeDeviceIds).toEqual([
+        "iphone-16-pro",
+        "galaxy-s24-ultra",
+      ]);
+
       client.close();
       await sessionServer.close();
     },
