@@ -1,0 +1,22 @@
+{
+  "name": "@virtualphones/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "virtualphones": "./dist/index.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@virtualphones/engine": "*",
+    "@virtualphones/mcp-server": "*",
+    "zod": "^3.24.2"
+  }
+}

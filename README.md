@@ -70,11 +70,28 @@ A local-first, 15-device responsive hardware wall for testing web applications a
 
 ## Quick Start
 
-### Prerequisites
+### Option A: Download Prebuilt Release Archive (No Build Required)
 
-- Node.js `22+` and npm `10+`
+1. Download `virtualphones-<tag>.tar.gz` (macOS / Linux) or `virtualphones-<tag>.zip` (Windows) from [**GitHub Releases**](https://github.com/Animatic-collab/virtualphones/releases).
+2. Extract the archive and install Playwright browsers once:
 
-### 1. Install dependencies & Playwright browsers
+```bash
+tar -xzf virtualphones-v0.1.0.tar.gz
+cd virtualphones
+npx playwright install chromium webkit
+```
+
+3. Run any command directly with the bundled launcher:
+
+```bash
+./virtualphones http://localhost:3000                 # Serve Studio (localhost:4444) + 15-device wall
+./virtualphones audit http://localhost:3000           # Run layout audit & stitch PNG contact sheets
+./virtualphones init                                  # Configure .mcp.json + Antigravity skill in your repo
+```
+
+### Option B: From Source
+
+**Prerequisites**: Node.js `22+` and npm `10+`
 
 ```bash
 npm install
@@ -84,34 +101,36 @@ npm run build
 
 *(On Linux hosts missing system browser libraries, run `npx playwright install --with-deps chromium webkit`.)*
 
-### 2. Launch Interactive Studio (`localhost:4444`)
-
-Starts the 15-device `LiveWallSessionServer` (WebSocket on `127.0.0.1:4445`) alongside the Studio UI at `http://127.0.0.1:4444`:
-
 ```bash
 npm run start:studio
 # Or pass a custom target URL:
-node packages/engine/dist/studio-launcher.js http://localhost:3000
-```
-
-### 3. Run the MCP Server (stdio)
-
-```bash
-npm run start:mcp
+node packages/cli/dist/index.js http://localhost:3000
 ```
 
 ---
 
-## Claude Code / MCP Setup
+## Antigravity & Claude Code / MCP Setup
 
-Add `virtualphones` to your project `.mcp.json` or Claude Code user configuration (after running `npm run build`):
+### 1-Command Setup (`virtualphones init`)
+
+From inside any web project you want to test, run:
+
+```bash
+virtualphones init
+```
+
+This single command:
+1. Creates (or updates) `.mcp.json` with the `virtualphones` stdio MCP server entry.
+2. Installs the Antigravity skill into `.agents/skills/virtualphones/SKILL.md` so Antigravity automatically knows when and how to invoke `inspect_wall`, `interact_device`, `get_user_pins`, and `sync_auth`.
+
+### Manual `.mcp.json` Configuration
 
 ```json
 {
   "mcpServers": {
     "virtualphones": {
       "command": "node",
-      "args": ["/absolute/path/to/virtualphones/packages/mcp-server/dist/cli.js"],
+      "args": ["/absolute/path/to/virtualphones/packages/cli/dist/index.js", "mcp"],
       "env": {
         "VIRTUALPHONES_URL": "http://localhost:3000",
         "VIRTUALPHONES_WS_URL": "ws://127.0.0.1:4445"

@@ -3,16 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "virtualphones": "./packages/cli/dist/index.js"
+  },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "npm run build -w @virtualphones/engine && npm run typecheck --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run build -w @virtualphones/engine && npm run build -w @virtualphones/mcp-server && npm run typecheck --workspaces --if-present",
+    "build": "npm run build -w @virtualphones/engine && npm run build -w @virtualphones/mcp-server && npm run build -w @virtualphones/studio && npm run build -w @virtualphones/cli",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "start:mcp": "node packages/mcp-server/dist/cli.js",
-    "start:studio": "node packages/engine/dist/studio-launcher.js"
+    "start:mcp": "node packages/cli/dist/index.js mcp",
+    "start:studio": "node packages/cli/dist/index.js http://localhost:3000"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

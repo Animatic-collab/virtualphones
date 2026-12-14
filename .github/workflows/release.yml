@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build all packages
+        run: npm run build
+
+      - name: Run tests
+        run: npm test
+
+      - name: Stage self-contained release bundle
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          STAGE="release-staging/virtualphones"
+          mkdir -p "$STAGE"
+
+          cp package.json package-lock.json README.md LICENSE "$STAGE/"
+          cp -r skills "$STAGE/skills"
+
+          for pkg in engine mcp-server studio cli; do
+            mkdir -p "$STAGE/packages/$pkg"
+            cp "packages/$pkg/package.json" "$STAGE/packages/$pkg/"
+            cp -r "packages/$pkg/dist" "$STAGE/packages/$pkg/dist"
+          done
+
+          cat <<'EOF' > "$STAGE/virtualphones"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          if [ ! -d "$DIR/node_modules" ]; then
+            echo "[virtualphones] Installing runtime dependencies..." >&2
+            npm --prefix "$DIR" ci --omit=dev --no-fund --no-audit
+          fi
+          exec node "$DIR/packages/cli/dist/index.js" "$@"
+          EOF
+          chmod +x "$STAGE/virtualphones"
+
+          cat <<'EOF' > "$STAGE/virtualphones.cmd"
+          @echo off
+          setlocal
+          set "DIR=%~dp0"
+          if not exist "%DIR%node_modules" (
+            npm --prefix "%DIR%" ci --omit=dev --no-fund --no-audit
+          )
+          node "%DIR%packages\cli\dist\index.js" %*
+          EOF
+
+          npm --prefix "$STAGE" ci --omit=dev --no-fund --no-audit
+
+          mkdir -p release-artifacts
+          tar -czf "release-artifacts/virtualphones-${TAG}.tar.gz" -C release-staging virtualphones
+          (cd release-staging && zip -rq "../release-artifacts/virtualphones-${TAG}.zip" virtualphones)
+
+      - name: Attach release archives to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "release-artifacts/virtualphones-${TAG}.tar.gz" \
+              "release-artifacts/virtualphones-${TAG}.zip" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "release-artifacts/virtualphones-${TAG}.tar.gz" \
+              "release-artifacts/virtualphones-${TAG}.zip" \
+              --title "$TAG" \
+              --generate-notes
+          fi
