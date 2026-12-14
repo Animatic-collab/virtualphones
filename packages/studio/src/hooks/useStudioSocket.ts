@@ -7,7 +7,11 @@ import {
   DEFAULT_STUDIO_DEVICE_IDS,
   parseEngineServerMessage,
   serializeStudioClientMessage,
+  type AgenticAuditResult,
   type AiCursorState,
+  type AnnotationKind,
+  type PinBatch,
+  type ScreenshotMode,
   type StudioClientMessage,
   type UserPin,
 } from "@virtualphones/engine/protocol";
@@ -83,6 +87,14 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
   const [pendingInspection, setPendingInspection] =
     useState<PendingPinInspection | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [agenticRunning, setAgenticRunning] = useState(false);
+  const [auditResult, setAuditResult] = useState<AgenticAuditResult | null>(
+    null,
+  );
+  const [lastBatch, setLastBatch] = useState<PinBatch | null>(null);
+  const screenshotWaiters = useRef(
+    new Map<string, (data: { dataBase64: string; mode: ScreenshotMode }) => void>(),
+  );
 
   const sendMessage = useCallback((message: StudioClientMessage): boolean => {
     const payload = serializeStudioClientMessage(message);
@@ -215,7 +227,29 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
               }));
               break;
             }
+            case "session:screenshot_captured": {
+              const waiter = screenshotWaiters.current.get(msg.requestId);
+              if (waiter) {
+                screenshotWaiters.current.delete(msg.requestId);
+                waiter({ dataBase64: msg.dataBase64, mode: msg.mode });
+              }
+              break;
+            }
+            case "pin:batch_submitted": {
+              setLastBatch(msg.batch);
+              break;
+            }
+            case "session:agentic_audit_started": {
+              setAgenticRunning(true);
+              break;
+            }
+            case "session:agentic_audit_result": {
+              setAgenticRunning(false);
+              setAuditResult(msg.result);
+              break;
+            }
             case "session:error": {
+              setAgenticRunning(false);
               setLastError(msg.message);
               break;
             }
@@ -366,6 +400,13 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
       y: number;
       note: string;
       selector?: string;
+      kind?: AnnotationKind;
+      width?: number;
+      height?: number;
+      x1?: number;
+      y1?: number;
+      x2?: number;
+      y2?: number;
     }) => {
       const trimmedNote = params.note.trim();
       if (!trimmedNote) {
@@ -382,7 +423,14 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
         x: params.x,
         y: params.y,
         note: trimmedNote,
-        selector,
+        selector: params.selector?.trim() || undefined,
+        kind: params.kind,
+        width: params.width,
+        height: params.height,
+        x1: params.x1,
+        y1: params.y1,
+        x2: params.x2,
+        y2: params.y2,
       });
 
       if (!sent) {
@@ -395,6 +443,15 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
           y: Math.round(params.y),
           note: trimmedNote,
           timestamp: Date.now(),
+          kind: params.kind ?? "pin",
+          status: "draft",
+          source: "human",
+          width: params.width,
+          height: params.height,
+          x1: params.x1,
+          y1: params.y1,
+          x2: params.x2,
+          y2: params.y2,
         };
         setPins((prev) => [...prev, localPin]);
       }
@@ -421,7 +478,56 @@ export function useStudioSocket(options: UseStudioSocketOptions = {}) {
     sendMessage({ type: "pin:clear" });
   }, [sendMessage]);
 
+  const submitPinBatch = useCallback(() => {
+    const sent = sendMessage({ type: "session:submit_pin_batch" });
+    if (!sent) {
+      setPins((prev) =>
+        prev.map((p) =>
+          p.status === "draft" ? { ...p, status: "submitted" } : p,
+        ),
+      );
+    }
+  }, [sendMessage]);
+
+  const captureScreenshot = useCallback(
+    (deviceId: string, mode: ScreenshotMode) =>
+      new Promise<{ dataBase64: string; mode: ScreenshotMode } | null>(
+        (resolve) => {
+          const requestId = `shot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          const sent = sendMessage({
+            type: "session:capture_screenshot",
+            requestId,
+            deviceId,
+            mode,
+          });
+          if (!sent) {
+            resolve(null);
+            return;
+          }
+          screenshotWaiters.current.set(requestId, resolve);
+          setTimeout(() => {
+            if (screenshotWaiters.current.delete(requestId)) {
+              resolve(null);
+            }
+          }, 20_000);
+        },
+      ),
+    [sendMessage],
+  );
+
+  const runAgenticAudit = useCallback(() => {
+    if (sendMessage({ type: "session:run_agentic_audit" })) {
+      setAgenticRunning(true);
+    }
+  }, [sendMessage]);
+
   return {
+    agenticRunning,
+    auditResult,
+    lastBatch,
+    submitPinBatch,
+    captureScreenshot,
+    runAgenticAudit,
     wsUrl,
     connectionStatus,
     targetUrl,

@@ -1,4 +1,5 @@
 export {
+  AgenticVisualAuditInputSchema,
   GetUserPinsInputSchema,
   InspectWallInputSchema,
   InteractDeviceInputSchema,
@@ -8,6 +9,7 @@ export {
 } from "./schemas.js";
 
 export type {
+  AgenticVisualAuditInput,
   GetUserPinsInput,
   InspectWallInput,
   InteractDeviceInput,

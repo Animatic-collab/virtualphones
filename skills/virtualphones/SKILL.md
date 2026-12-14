@@ -18,11 +18,15 @@ When the `virtualphones` MCP server is connected, prefer these tools:
    - Generates `phones-wall.png`, `tablets-wall.png`, and `monitors-wall.png` contact sheets via `sharp`.
    - Returns structured per-device layout audits: horizontal overflow (`scrollWidth > innerWidth`), off-screen/clipped elements, and `< 44px` touch targets.
 2. **`get_user_pins`**:
-   - Reads human-pinned DOM comments (`id`, `deviceId`, `selector`, `x`, `y`, `note`, `timestamp`) created in Studio's **Pin Comment** mode so you know the exact CSS selectors and issues the developer flagged.
-3. **`interact_device`**:
+   - Reads **submitted** annotations (`pin`, `region`, `arrow`, `screenshot` note) from Studio's Review Queue—never unconfirmed `draft` pins—plus `ai-detected` items, batch metadata, and any cropped region screenshots as image blocks.
+   - Wait for the user to click **Confirm & Send Batch** in Studio before acting on manual annotations.
+3. **`agentic_visual_audit`**:
+   - Autonomously audits active devices with **zero human input** for overlapping elements, clipped text, crushed flex/grid columns (`< 160px`), broken images, and safe-area / Dynamic Island occlusion.
+   - Auto-places numbered AI annotations on the live Studio wall and returns structured defect findings **plus** PNG image blocks for every failing device so you can visually inspect the UI.
+4. **`interact_device`**:
    - Moves the animated **AI Ghost Cursor** in Studio on a target `deviceId` and performs `click`, `scroll`, `type`, or `navigate`.
    - Returns a fresh PNG screenshot and layout audit of that device.
-4. **`sync_auth`**:
+5. **`sync_auth`**:
    - Captures Playwright `storageState` (`cookies` + `localStorage`) from a logged-in `sourceDeviceId` or `storageStatePath` JSON file and propagates the authenticated session to all 15 devices.
 
 ## CLI Fallback

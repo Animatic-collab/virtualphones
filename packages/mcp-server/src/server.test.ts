@@ -44,6 +44,7 @@ describe("@virtualphones/mcp-server schemas", () => {
       "interact_device",
       "get_user_pins",
       "sync_auth",
+      "agentic_visual_audit",
     ]);
 
     expect(
@@ -238,11 +239,17 @@ describe("@virtualphones/mcp-server end-to-end tool execution", () => {
     }
   });
 
-  it("lists all 4 required MCP tools over the MCP protocol", async () => {
+  it("lists all 5 required MCP tools over the MCP protocol", async () => {
     const listed = await mcpClient.listTools();
     const names = listed.tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["get_user_pins", "inspect_wall", "interact_device", "sync_auth"].sort(),
+      [
+        "agentic_visual_audit",
+        "get_user_pins",
+        "inspect_wall",
+        "interact_device",
+        "sync_auth",
+      ].sort(),
     );
   });
 
@@ -357,7 +364,7 @@ describe("@virtualphones/mcp-server end-to-end tool execution", () => {
     30_000,
   );
 
-  it("retrieves developer-pinned comments via get_user_pins", async () => {
+  it("ignores draft pins until submitPinBatch, then returns submitted pins + batch metadata via get_user_pins", async () => {
     await sessionServer.addPin({
       deviceId: "iphone-16-pro",
       x: 48,
@@ -365,6 +372,18 @@ describe("@virtualphones/mcp-server end-to-end tool execution", () => {
       selector: "a#login-link",
       note: "Make sign-in button full width on mobile",
     });
+
+    const draftRes = await mcpClient.callTool({
+      name: "get_user_pins",
+      arguments: { deviceId: "iphone-16-pro" },
+    });
+    const draftPayload = JSON.parse(
+      (draftRes.content as Array<{ text?: string }>)[0]!.text!,
+    ) as { count: number };
+    expect(draftPayload.count).toBe(0);
+
+    const batch = sessionServer.submitPinBatch();
+    expect(batch?.count).toBe(1);
 
     const res = await mcpClient.callTool({
       name: "get_user_pins",
@@ -378,22 +397,44 @@ describe("@virtualphones/mcp-server end-to-end tool execution", () => {
     const payload = JSON.parse(blocks[0]!.text!) as {
       activeSession: boolean;
       count: number;
+      batches: Array<{ batchId: string; count: number }>;
       pins: Array<{
         id: string;
         deviceId: string;
         selector: string;
         note: string;
+        status: string;
       }>;
     };
 
     expect(payload.activeSession).toBe(true);
     expect(payload.count).toBe(1);
+    expect(payload.batches).toHaveLength(1);
+    expect(payload.pins[0]?.status).toBe("submitted");
     expect(payload.pins[0]?.deviceId).toBe("iphone-16-pro");
     expect(payload.pins[0]?.selector).toBe("a#login-link");
     expect(payload.pins[0]?.note).toBe(
       "Make sign-in button full width on mobile",
     );
   });
+
+  it("executes agentic_visual_audit and returns structured findings + PNG image blocks", async () => {
+    const res = await mcpClient.callTool({
+      name: "agentic_visual_audit",
+      arguments: {
+        deviceIds: ["iphone-16-pro"],
+      },
+    });
+    expect(res.isError).toBeFalsy();
+    const blocks = res.content as Array<{ type: string; text?: string; mimeType?: string }>;
+    expect(blocks[0]?.type).toBe("text");
+    const parsed = JSON.parse(blocks[0]!.text!) as {
+      totalDefects: number;
+      devices: Array<{ deviceId: string; passed: boolean }>;
+    };
+    expect(parsed.devices).toHaveLength(1);
+    expect(parsed.devices[0]?.deviceId).toBe("iphone-16-pro");
+  }, 30_000);
 
   it(
     "propagates cookies and localStorage across device contexts via sync_auth (from sourceDeviceId and storageStatePath)",

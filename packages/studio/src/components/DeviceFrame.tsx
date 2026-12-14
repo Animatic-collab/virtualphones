@@ -1,5 +1,9 @@
 import type { DeviceProfile } from "@virtualphones/engine/devices";
-import type { AiCursorState, UserPin } from "@virtualphones/engine/protocol";
+import type {
+  AiCursorState,
+  AnnotationKind,
+  UserPin,
+} from "@virtualphones/engine/protocol";
 import {
   useEffect,
   useState,
@@ -14,6 +18,20 @@ import type {
 } from "../hooks/useStudioSocket.js";
 import { IosDeviceChrome } from "./IosDeviceChrome.js";
 
+export type AnnotationTool = AnnotationKind;
+
+export interface PendingShape {
+  kind: Exclude<AnnotationKind, "pin">;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+}
+
 export interface DeviceFrameProps {
   device: DeviceProfile;
   frame?: StreamedDeviceFrame;
@@ -22,6 +40,10 @@ export interface DeviceFrameProps {
   aiCursor?: AiCursorState;
   isFocused: boolean;
   pinMode: boolean;
+  annotationTool?: AnnotationTool;
+  scaleMultiplier?: number;
+  isFocusView?: boolean;
+  onEnterFocus?: (deviceId: string) => void;
   showSafeAreas: boolean;
   pendingInspection: PendingPinInspection | null;
   onFocusDevice: (deviceId: string) => void;
@@ -45,6 +67,13 @@ export interface DeviceFrameProps {
     y: number;
     note: string;
     selector?: string;
+    kind?: AnnotationKind;
+    width?: number;
+    height?: number;
+    x1?: number;
+    y1?: number;
+    x2?: number;
+    y2?: number;
   }) => void;
   onCancelPin: () => void;
 }
@@ -65,7 +94,10 @@ const FORWARDED_CONTROL_KEYS = new Set([
   "PageDown",
 ]);
 
-export function computeDisplayDimensions(device: DeviceProfile): {
+export function computeDisplayDimensions(
+  device: DeviceProfile,
+  multiplier = 1,
+): {
   width: number;
   height: number;
 } {
@@ -75,7 +107,7 @@ export function computeDisplayDimensions(device: DeviceProfile): {
     tablet: 0.36,
     monitor: 0.24,
   };
-  const scale = scaleByCategory[device.category];
+  const scale = scaleByCategory[device.category] * multiplier;
   return {
     width: Math.round(width * scale),
     height: Math.round(height * scale),
@@ -90,6 +122,10 @@ export function DeviceFrame({
   aiCursor,
   isFocused,
   pinMode,
+  annotationTool = "pin",
+  scaleMultiplier = 1,
+  isFocusView = false,
+  onEnterFocus,
   showSafeAreas,
   pendingInspection,
   onFocusDevice,
@@ -105,7 +141,14 @@ export function DeviceFrame({
   const [customSelector, setCustomSelector] = useState<string>("");
   const [isSafariCollapsed, setIsSafariCollapsed] = useState<boolean>(false);
   const [isPageLoading, setIsPageLoading] = useState<boolean>(false);
-  const display = computeDisplayDimensions(device);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  const [dragNow, setDragNow] = useState<{ x: number; y: number } | null>(null);
+  const [pendingShape, setPendingShape] = useState<PendingShape | null>(null);
+  const [shapeNote, setShapeNote] = useState<string>("");
+  const display = computeDisplayDimensions(device, scaleMultiplier);
+  const isShapeTool = pinMode && annotationTool !== "pin";
 
   const isIosPhone =
     device.id === "iphone-16-pro" || device.id === "iphone-se";
@@ -192,9 +235,91 @@ export function DeviceFrame({
     };
   };
 
+  const handleShapeMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (!isShapeTool) {
+      return;
+    }
+    event.stopPropagation();
+    onFocusDevice(device.id);
+    const point = mapPointerToDevice(
+      event.clientX,
+      event.clientY,
+      event.currentTarget,
+    );
+    setPendingShape(null);
+    setDragStart(point);
+    setDragNow(point);
+  };
+
+  const handleShapeMouseMove = (event: MouseEvent<HTMLDivElement>) => {
+    if (!dragStart) {
+      return;
+    }
+    setDragNow(
+      mapPointerToDevice(event.clientX, event.clientY, event.currentTarget),
+    );
+  };
+
+  const handleShapeMouseUp = (event: MouseEvent<HTMLDivElement>) => {
+    if (!dragStart) {
+      return;
+    }
+    event.stopPropagation();
+    const end = mapPointerToDevice(
+      event.clientX,
+      event.clientY,
+      event.currentTarget,
+    );
+    const start = dragStart;
+    setDragStart(null);
+    setDragNow(null);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) {
+      return;
+    }
+    setShapeNote("");
+    if (annotationTool === "arrow") {
+      setPendingShape({
+        kind: "arrow",
+        x: start.x,
+        y: start.y,
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
+      });
+    } else {
+      setPendingShape({
+        kind: annotationTool === "screenshot" ? "screenshot" : "region",
+        x: Math.min(start.x, end.x),
+        y: Math.min(start.y, end.y),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      });
+    }
+  };
+
+  const handleShapeSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!pendingShape || !shapeNote.trim()) {
+      return;
+    }
+    onSubmitPin({
+      deviceId: device.id,
+      note: shapeNote.trim(),
+      ...pendingShape,
+    });
+    setPendingShape(null);
+    setShapeNote("");
+  };
+
   const handleViewportClick = (event: MouseEvent<HTMLDivElement>) => {
     event.stopPropagation();
     onFocusDevice(device.id);
+    if (isShapeTool) {
+      return;
+    }
 
     const coords = mapPointerToDevice(
       event.clientX,
@@ -334,6 +459,21 @@ export function DeviceFrame({
               {device.emulation.scrollbarWidthPx}px sb
             </span>
           )}
+          {onEnterFocus && !isFocusView && (
+            <button
+              type="button"
+              data-testid={`focus-device-${device.id}`}
+              aria-label={`Focus ${device.name}`}
+              title="Focus / Maximize"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEnterFocus(device.id);
+              }}
+              className="rounded bg-slate-700/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-200 transition hover:bg-slate-600"
+            >
+              ⤢ Focus
+            </button>
+          )}
           {pins.length > 0 && (
             <span className="font-mono-code rounded bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-teal-300">
               {pins.length} {pins.length === 1 ? "pin" : "pins"}
@@ -457,6 +597,9 @@ export function DeviceFrame({
             aria-label={`${device.name} interactive viewport`}
             tabIndex={0}
             onClick={handleViewportClick}
+            onMouseDown={handleShapeMouseDown}
+            onMouseMove={handleShapeMouseMove}
+            onMouseUp={handleShapeMouseUp}
             onWheel={handleViewportWheel}
             onKeyDown={handleViewportKeyDown}
             onFocus={() => onFocusDevice(device.id)}
@@ -559,14 +702,118 @@ export function DeviceFrame({
               </div>
             )}
 
-            {/* User-Pinned Comment Markers */}
+            {/* Annotation Shapes: region boxes, arrows, screenshot notes */}
+            {pins.map((pin) => {
+              const vw = device.viewport.width;
+              const vh = device.viewport.height;
+              const isAi = pin.source === "ai";
+              const tone = isAi
+                ? "border-rose-400 bg-rose-500/15 text-rose-300"
+                : pin.status === "draft"
+                  ? "border-amber-400 bg-amber-400/10 text-amber-300"
+                  : "border-teal-400 bg-teal-400/10 text-teal-300";
+              const stroke = isAi
+                ? "#fb7185"
+                : pin.status === "draft"
+                  ? "#fbbf24"
+                  : "#2dd4bf";
+              if (
+                (pin.kind === "region" || pin.kind === "screenshot") &&
+                pin.width !== undefined &&
+                pin.height !== undefined
+              ) {
+                return (
+                  <div
+                    key={`shape-${pin.id}`}
+                    data-testid={`pin-shape-${pin.id}`}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute z-10 border-2 ${tone} ${
+                      pin.status === "draft" ? "border-dashed" : ""
+                    }`}
+                    style={{
+                      left: `${(pin.x / vw) * 100}%`,
+                      top: `${(pin.y / vh) * 100}%`,
+                      width: `${(pin.width / vw) * 100}%`,
+                      height: `${(pin.height / vh) * 100}%`,
+                    }}
+                  />
+                );
+              }
+              if (
+                pin.kind === "arrow" &&
+                pin.x1 !== undefined &&
+                pin.y1 !== undefined &&
+                pin.x2 !== undefined &&
+                pin.y2 !== undefined
+              ) {
+                return (
+                  <svg
+                    key={`shape-${pin.id}`}
+                    data-testid={`pin-shape-${pin.id}`}
+                    aria-hidden="true"
+                    viewBox={`0 0 ${vw} ${vh}`}
+                    preserveAspectRatio="none"
+                    className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+                  >
+                    <defs>
+                      <marker
+                        id={`arrowhead-${pin.id}`}
+                        markerWidth="8"
+                        markerHeight="8"
+                        refX="6"
+                        refY="4"
+                        orient="auto"
+                      >
+                        <path d="M0,0 L8,4 L0,8 Z" fill={stroke} />
+                      </marker>
+                    </defs>
+                    <line
+                      x1={pin.x1}
+                      y1={pin.y1}
+                      x2={pin.x2}
+                      y2={pin.y2}
+                      stroke={stroke}
+                      strokeWidth={Math.max(3, vw / 120)}
+                      strokeDasharray={pin.status === "draft" ? "10 6" : undefined}
+                      markerEnd={`url(#arrowhead-${pin.id})`}
+                    />
+                  </svg>
+                );
+              }
+              return null;
+            })}
+
+            {/* Live drag preview for region / arrow / screenshot tools */}
+            {dragStart && dragNow && (
+              <div
+                data-testid={`drag-preview-${device.id}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute z-20 border-2 border-dashed border-amber-300 bg-amber-300/10"
+                style={{
+                  left: `${(Math.min(dragStart.x, dragNow.x) / device.viewport.width) * 100}%`,
+                  top: `${(Math.min(dragStart.y, dragNow.y) / device.viewport.height) * 100}%`,
+                  width: `${(Math.abs(dragNow.x - dragStart.x) / device.viewport.width) * 100}%`,
+                  height: `${(Math.abs(dragNow.y - dragStart.y) / device.viewport.height) * 100}%`,
+                }}
+              />
+            )}
+
+            {/* Numbered Annotation Markers */}
             {pins.map((pin, idx) => {
               const leftPct = (pin.x / device.viewport.width) * 100;
               const topPct = (pin.y / device.viewport.height) * 100;
+              const badge =
+                pin.source === "ai"
+                  ? "bg-rose-500 text-white"
+                  : pin.status === "draft"
+                    ? "bg-amber-500 text-slate-950"
+                    : "bg-teal-400 text-slate-950";
               return (
                 <div
                   key={pin.id}
                   data-testid={`pin-marker-${pin.id}`}
+                  data-status={pin.status}
+                  data-kind={pin.kind}
                   title={`${pin.selector}: ${pin.note}`}
                   className="group absolute z-20 -translate-x-1/2 -translate-y-1/2"
                   style={{
@@ -574,12 +821,16 @@ export function DeviceFrame({
                     top: `${Math.max(3, Math.min(97, topPct))}%`,
                   }}
                 >
-                  <div className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-slate-950 shadow-md ring-2 ring-slate-950">
-                    {idx + 1}
+                  <div
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold shadow-md ring-2 ring-slate-950 ${badge} ${
+                      pin.status === "draft" ? "opacity-80" : ""
+                    }`}
+                  >
+                    {pin.number ?? idx + 1}
                   </div>
                   <div className="pointer-events-none invisible absolute left-6 top-0 z-30 w-48 rounded-md border border-white/15 bg-[#121721]/95 p-2 text-left shadow-xl group-hover:visible">
                     <div className="font-mono-code truncate text-[10px] text-teal-300">
-                      {pin.selector}
+                      {pin.kind} • {pin.status} • {pin.selector}
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-100">
                       {pin.note}
@@ -727,6 +978,50 @@ export function DeviceFrame({
                 className="rounded bg-amber-500 px-3 py-1 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
               >
                 Save Pin
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Shape (region / arrow / screenshot note) composer */}
+        {pendingShape && (
+          <form
+            data-testid={`shape-composer-${device.id}`}
+            onSubmit={handleShapeSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="mt-3 w-72 rounded-lg border border-white/15 bg-[#151b27] p-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold capitalize text-amber-300">
+                {pendingShape.kind === "screenshot"
+                  ? "Screenshot Note"
+                  : pendingShape.kind}{" "}
+                • draft
+              </span>
+              <button
+                type="button"
+                onClick={() => setPendingShape(null)}
+                className="text-xs text-slate-400 hover:text-slate-200"
+              >
+                Cancel
+              </button>
+            </div>
+            <input
+              type="text"
+              aria-label="Annotation Note"
+              placeholder="What is wrong here?"
+              value={shapeNote}
+              onChange={(e) => setShapeNote(e.target.value)}
+              autoFocus
+              className="mt-2 w-full rounded border border-white/10 bg-[#0d1119] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-amber-400"
+            />
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="submit"
+                disabled={!shapeNote.trim()}
+                className="rounded bg-amber-500 px-3 py-1 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-40"
+              >
+                Add to Review Queue
               </button>
             </div>
           </form>
