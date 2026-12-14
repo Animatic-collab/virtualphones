@@ -160,6 +160,9 @@ describe("virtualphones Studio UI", () => {
           y: 160,
           note: "Hero CTA clips on narrow screens",
           timestamp: 1730000001000,
+          kind: "pin",
+          status: "draft",
+          source: "human",
         },
       });
 
@@ -295,4 +298,92 @@ describe("virtualphones Studio UI", () => {
     fireEvent.wheel(ip16Viewport, { deltaY: -120 });
     expect(ip16Safari.getAttribute("data-collapsed")).toBe("false");
   });
+
+  it("supports Focus Mode, multi-tool annotation geometry, batched Confirm & Send, and Agentic AI mode", () => {
+    const mockSocket = new MockStudioWebSocket();
+    render(<App createSocket={() => mockSocket} />);
+
+    act(() => {
+      mockSocket.open();
+    });
+
+    // 1. Focus Mode: enter, switch device, capture screenshot, exit on Escape
+    fireEvent.click(screen.getByTestId("focus-device-iphone-16-pro"));
+    expect(screen.getByTestId("focus-mode-view")).toBeDefined();
+
+    fireEvent.click(screen.getByTestId("capture-viewport-png"));
+    expect(
+      mockSocket.sentMessages.some(
+        (m) =>
+          m.type === "session:capture_screenshot" &&
+          m.deviceId === "iphone-16-pro" &&
+          m.mode === "viewport",
+      ),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByTestId("focus-switch-galaxy-s24-ultra"));
+    expect(
+      screen.getByTestId("device-viewport-galaxy-s24-ultra"),
+    ).toBeDefined();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("focus-mode-view")).toBeNull();
+
+    // 2. Multi-tool annotation (Region Box drag) -> stages as draft -> Confirm & Send Batch
+    fireEvent.click(screen.getByTestId("toggle-pin-mode"));
+    expect(screen.getByTestId("annotation-tool-palette")).toBeDefined();
+    fireEvent.click(screen.getByTestId("tool-region"));
+
+    const vp = screen.getByTestId("device-viewport-iphone-16-pro");
+    fireEvent.mouseDown(vp, { clientX: 20, clientY: 30 });
+    fireEvent.mouseMove(vp, { clientX: 120, clientY: 110 });
+    fireEvent.mouseUp(vp, { clientX: 120, clientY: 110 });
+
+    const shapeForm = screen.getByTestId("shape-composer-iphone-16-pro");
+    fireEvent.change(within(shapeForm).getByLabelText("Annotation Note"), {
+      target: { value: "Crushed card layout" },
+    });
+    fireEvent.submit(shapeForm);
+
+    const addRegionMsg = mockSocket.sentMessages.find(
+      (m) => m.type === "pin:add" && m.kind === "region",
+    );
+    expect(addRegionMsg).toBeDefined();
+
+    act(() => {
+      mockSocket.emitServerMessage({
+        type: "pin:added",
+        pin: {
+          id: "pin-region-1",
+          deviceId: "iphone-16-pro",
+          selector: "div.card",
+          x: 20,
+          y: 30,
+          width: 100,
+          height: 80,
+          kind: "region",
+          status: "draft",
+          source: "human",
+          note: "Crushed card layout",
+          timestamp: Date.now(),
+        },
+      });
+    });
+
+    fireEvent.click(screen.getByTestId("confirm-send-batch-btn"));
+    expect(screen.getByTestId("batch-confirm-summary").textContent).toContain(
+      "1 annotation across 1 screen",
+    );
+    fireEvent.click(screen.getByTestId("confirm-send-batch-execute"));
+    expect(mockSocket.sentMessages).toContainEqual({
+      type: "session:submit_pin_batch",
+    });
+
+    // 3. Agentic AI mode switcher triggers session:run_agentic_audit
+    fireEvent.click(screen.getByTestId("mode-agentic"));
+    expect(mockSocket.sentMessages).toContainEqual({
+      type: "session:run_agentic_audit",
+    });
+  });
+
 });

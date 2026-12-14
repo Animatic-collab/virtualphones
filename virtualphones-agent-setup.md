@@ -5,12 +5,13 @@ You are setting up **`virtualphones`** in the user's current project workspace.
 ## What `virtualphones` Is
 
 `virtualphones` is a local-first **15-device responsive hardware wall** (5 Phones, 5 Tablets, 5 Monitors across WebKit and Chromium) with:
-- **Interactive Studio UI** at `http://127.0.0.1:4444` (zoomable/pannable SVG hardware bezels, Dynamic Island & safe-area guides, Sync Input, Pin Comment, live AI Ghost Cursor, and instant **Pick Devices** presets).
-- **Automated DOM Layout Auditor & `sharp` Contact-Sheet Stitcher** (detects horizontal overflow `scrollWidth > innerWidth`, off-screen/clipped elements, and `< 44px` touch targets, outputting `phones-wall.png`, `tablets-wall.png`, and `monitors-wall.png`).
-- **Stdio MCP Server** exposing 4 tools to AI coding agents:
+- **Interactive Studio UI** at `http://127.0.0.1:4444` (zoomable/pannable SVG hardware bezels, 1:1 Dynamic Island & safe-area guides, Single-Device Focus Mode + PNG capture, Multi-Tool Review Queue with Pin / Region Box / Arrow / Screenshot Note + **Confirm & Send Batch**, and **Agentic AI** mode).
+- **Automated DOM & Visual Defect Auditor** (detects horizontal overflow, off-screen/clipped elements, `< 44px` touch targets, overlapping elements, text clipping, crushed `< 160px` columns, broken images, and safe-area occlusion, outputting `phones-wall.png`, `tablets-wall.png`, and `monitors-wall.png`).
+- **Stdio MCP Server** exposing 5 tools to AI coding agents:
   - `inspect_wall`: Run the 15-device layout audit and stitch comparison PNG walls.
+  - `agentic_visual_audit`: Autonomously audit active devices for visual/layout defects with zero human input, auto-place numbered AI annotations on the wall, and return structured findings + PNG image blocks for failing devices.
   - `interact_device`: Move the AI ghost cursor in Studio and `click`, `scroll`, `type`, or `navigate` on a target device, returning a fresh screenshot and audit.
-  - `get_user_pins`: Read human-pinned DOM comments (`id`, `deviceId`, `selector`, `x`, `y`, `note`, `timestamp`) flagged by the developer in Studio.
+  - `get_user_pins`: Read **submitted** Review Queue annotations (pins, region boxes, arrows, screenshot notes) after the user clicks **Confirm & Send Batch** in Studio, plus `ai-detected` items, batch metadata, and cropped region screenshots (drafts are never returned).
   - `sync_auth`: Propagate Playwright `storageState` (cookies + `localStorage`) from a logged-in device or JSON file across all active devices.
 
 ---

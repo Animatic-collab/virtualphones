@@ -8,13 +8,15 @@ import {
   type MouseEvent,
   type WheelEvent,
 } from "react";
-import { DeviceFrame } from "./components/DeviceFrame.js";
+import { DeviceFrame, type AnnotationTool } from "./components/DeviceFrame.js";
+import type { ScreenshotMode } from "@virtualphones/engine/protocol";
 import {
   useStudioSocket,
   type UseStudioSocketOptions,
 } from "./hooks/useStudioSocket.js";
 
 export type CategoryFilter = "all" | DeviceCategory;
+export type StudioMode = "manual" | "agentic";
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 1.75;
@@ -25,10 +27,15 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
 
   const [urlInput, setUrlInput] = useState<string>(studio.targetUrl);
   const [showDevicePicker, setShowDevicePicker] = useState<boolean>(false);
+  const [studioMode, setStudioMode] = useState<StudioMode>("manual");
   const [pinMode, setPinMode] = useState<boolean>(false);
+  const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("pin");
   const [showSafeAreas, setShowSafeAreas] = useState<boolean>(false);
   const [showPinsDrawer, setShowPinsDrawer] = useState<boolean>(true);
   const [focusedDeviceId, setFocusedDeviceId] = useState<string>("iphone-16-pro");
+  const [focusViewDeviceId, setFocusViewDeviceId] = useState<string | null>(null);
+  const [showBatchConfirm, setShowBatchConfirm] = useState<boolean>(false);
+  const [screenshotFeedback, setScreenshotFeedback] = useState<string | null>(null);
   const [quickTypeText, setQuickTypeText] = useState<string>("");
 
   const enabledDeviceIds = studio.activeDeviceIds;
@@ -47,6 +54,19 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
   useEffect(() => {
     setUrlInput(studio.targetUrl);
   }, [studio.targetUrl]);
+
+  useEffect(() => {
+    if (!focusViewDeviceId) {
+      return;
+    }
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setFocusViewDeviceId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [focusViewDeviceId]);
 
   const groupedDevices = useMemo(() => {
     const groups: Record<DeviceCategory, DeviceProfile[]> = {
@@ -219,6 +239,69 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
     studio.devices.length > 0 && visibleDeviceCount === studio.devices.length;
 
   const focusedDevice = studio.devices.find((d) => d.id === focusedDeviceId);
+  const focusViewDevice = focusViewDeviceId
+    ? studio.devices.find((d) => d.id === focusViewDeviceId) ?? null
+    : null;
+  const activeDevicesList = studio.devices.filter((d) =>
+    enabledDeviceIds.has(d.id),
+  );
+
+  const draftPins = studio.pins.filter((p) => p.status === "draft");
+  const submittedPins = studio.pins.filter((p) => p.status === "submitted");
+  const aiPins = studio.pins.filter((p) => p.status === "ai-detected");
+  const draftScreenCount = new Set(draftPins.map((p) => p.deviceId)).size;
+
+  const handleModeSwitch = (mode: StudioMode) => {
+    setStudioMode(mode);
+    if (mode === "agentic") {
+      setPinMode(false);
+      studio.cancelPinInspection();
+      studio.runAgenticAudit();
+    }
+  };
+
+  const handleCaptureDeviceScreenshot = async (
+    deviceId: string,
+    mode: ScreenshotMode,
+    copyToClipboard = false,
+  ) => {
+    setScreenshotFeedback(
+      copyToClipboard ? "Copying screenshot..." : `Capturing ${mode} PNG...`,
+    );
+    const shot = await studio.captureScreenshot(deviceId, mode);
+    if (!shot) {
+      setScreenshotFeedback("Screenshot unavailable (connect to live engine)");
+      setTimeout(() => setScreenshotFeedback(null), 2500);
+      return;
+    }
+    const byteChars = atob(shot.dataBase64);
+    const bytes = new Uint8Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i += 1) {
+      bytes[i] = byteChars.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: "image/png" });
+    if (copyToClipboard && typeof navigator !== "undefined" && navigator.clipboard?.write) {
+      try {
+        const ItemCtor = (globalThis as unknown as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
+        if (ItemCtor) {
+          await navigator.clipboard.write([new ItemCtor({ "image/png": blob })]);
+          setScreenshotFeedback("Copied PNG to clipboard");
+          setTimeout(() => setScreenshotFeedback(null), 2500);
+          return;
+        }
+      } catch {
+        // Fallback to download if clipboard permission denied
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${deviceId}-${mode}.png`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setScreenshotFeedback(`Downloaded ${deviceId}-${mode}.png`);
+    setTimeout(() => setScreenshotFeedback(null), 2500);
+  };
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0e14] text-slate-100">
@@ -470,7 +553,43 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
             Sync Input: {studio.syncInput ? "ON" : "OFF"}
           </button>
 
-          {/* Pin Comment Mode Toggle */}
+          {/* Studio Mode Switcher: Manual Review vs Agentic AI */}
+          <div
+            role="group"
+            aria-label="Studio review mode"
+            className="flex items-center rounded-md border border-white/10 bg-[#0c1018] p-0.5 text-xs"
+          >
+            <button
+              id="mode-manual"
+              data-testid="mode-manual"
+              type="button"
+              aria-pressed={studioMode === "manual"}
+              onClick={() => handleModeSwitch("manual")}
+              className={`rounded px-2.5 py-1 font-medium transition ${
+                studioMode === "manual"
+                  ? "bg-slate-800 text-slate-100"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Manual Review
+            </button>
+            <button
+              id="mode-agentic"
+              data-testid="mode-agentic"
+              type="button"
+              aria-pressed={studioMode === "agentic"}
+              onClick={() => handleModeSwitch("agentic")}
+              className={`rounded px-2.5 py-1 font-medium transition ${
+                studioMode === "agentic"
+                  ? "bg-rose-500/20 text-rose-200"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {studio.agenticRunning ? "Auditing…" : "Agentic AI"}
+            </button>
+          </div>
+
+          {/* Pin / Multi-Tool Annotation Toggle */}
           <button
             id="toggle-pin-mode"
             data-testid="toggle-pin-mode"
@@ -479,7 +598,9 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
             onClick={() => {
               const next = !pinMode;
               setPinMode(next);
-              if (!next) {
+              if (next) {
+                setStudioMode("manual");
+              } else {
                 studio.cancelPinInspection();
               }
             }}
@@ -491,6 +612,39 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
           >
             Pin Comment
           </button>
+
+          {pinMode && (
+            <div
+              role="group"
+              aria-label="Annotation tool palette"
+              data-testid="annotation-tool-palette"
+              className="flex items-center gap-0.5 rounded-md border border-amber-400/30 bg-[#0c1018] p-0.5 text-[11px]"
+            >
+              {(
+                [
+                  { id: "pin", label: "Pin" },
+                  { id: "region", label: "Region Box" },
+                  { id: "arrow", label: "Arrow" },
+                  { id: "screenshot", label: "Screenshot Note" },
+                ] as const
+              ).map((tool) => (
+                <button
+                  key={tool.id}
+                  type="button"
+                  data-testid={`tool-${tool.id}`}
+                  aria-pressed={annotationTool === tool.id}
+                  onClick={() => setAnnotationTool(tool.id)}
+                  className={`rounded px-2 py-1 font-medium transition ${
+                    annotationTool === tool.id
+                      ? "bg-amber-500 text-slate-950"
+                      : "text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  {tool.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Safe-Area Guides Toggle */}
           <button
@@ -571,6 +725,127 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
             </div>
           )}
 
+          {focusViewDevice ? (
+            <section
+              data-testid="focus-mode-view"
+              aria-label={`Focused view: ${focusViewDevice.name}`}
+              className="mx-auto flex max-w-5xl flex-col items-center gap-4 pb-12"
+            >
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#121721] px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="exit-focus-mode"
+                    onClick={() => setFocusViewDeviceId(null)}
+                    className="rounded bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-100 hover:bg-slate-700"
+                  >
+                    ← Exit Focus (Esc)
+                  </button>
+                  <div
+                    role="tablist"
+                    aria-label="Active device switcher"
+                    className="flex flex-wrap items-center gap-1"
+                  >
+                    {activeDevicesList.map((dev) => (
+                      <button
+                        key={dev.id}
+                        type="button"
+                        data-testid={`focus-switch-${dev.id}`}
+                        onClick={() => {
+                          setFocusViewDeviceId(dev.id);
+                          setFocusedDeviceId(dev.id);
+                        }}
+                        className={`rounded px-2 py-1 text-[11px] font-medium transition ${
+                          dev.id === focusViewDevice.id
+                            ? "bg-teal-500/20 text-teal-200 ring-1 ring-teal-500/50"
+                            : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                        }`}
+                      >
+                        {dev.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="capture-viewport-png"
+                    onClick={() =>
+                      void handleCaptureDeviceScreenshot(
+                        focusViewDevice.id,
+                        "viewport",
+                        false,
+                      )
+                    }
+                    className="rounded border border-white/10 bg-[#0c1018] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+                  >
+                    Viewport PNG
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="capture-fullpage-png"
+                    onClick={() =>
+                      void handleCaptureDeviceScreenshot(
+                        focusViewDevice.id,
+                        "fullPage",
+                        false,
+                      )
+                    }
+                    className="rounded border border-white/10 bg-[#0c1018] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800"
+                  >
+                    Full Page PNG
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="copy-screenshot-btn"
+                    onClick={() =>
+                      void handleCaptureDeviceScreenshot(
+                        focusViewDevice.id,
+                        "viewport",
+                        true,
+                      )
+                    }
+                    className="rounded border border-teal-500/40 bg-teal-500/15 px-2.5 py-1 text-[11px] font-medium text-teal-200 hover:bg-teal-500/25"
+                  >
+                    Copy Screenshot
+                  </button>
+                </div>
+              </div>
+
+              {screenshotFeedback && (
+                <div
+                  data-testid="screenshot-feedback"
+                  className="rounded border border-teal-500/30 bg-teal-950/50 px-3 py-1 text-xs text-teal-200"
+                >
+                  {screenshotFeedback}
+                </div>
+              )}
+
+              <DeviceFrame
+                device={focusViewDevice}
+                frame={studio.frames[focusViewDevice.id]}
+                targetUrl={studio.targetUrl}
+                pins={pinsByDevice[focusViewDevice.id] ?? []}
+                aiCursor={studio.aiCursors[focusViewDevice.id]}
+                isFocused={true}
+                isFocusView={true}
+                scaleMultiplier={focusViewDevice.category === "phone" ? 1.45 : 1.25}
+                pinMode={pinMode}
+                annotationTool={annotationTool}
+                showSafeAreas={showSafeAreas}
+                pendingInspection={studio.pendingInspection}
+                onFocusDevice={setFocusedDeviceId}
+                onClickViewport={studio.sendClick}
+                onScrollViewport={studio.sendScroll}
+                onTypeViewport={studio.sendType}
+                onReloadDevice={(id) => studio.navigate(studio.targetUrl, id)}
+                onInspectPin={studio.inspectPinTarget}
+                onSubmitPin={studio.submitPin}
+                onCancelPin={studio.cancelPinInspection}
+              />
+            </section>
+          ) : (
           <div
             data-testid="studio-canvas-transform"
             style={{
@@ -613,6 +888,11 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                       aiCursor={studio.aiCursors[device.id]}
                       isFocused={focusedDeviceId === device.id}
                       pinMode={pinMode}
+                      annotationTool={annotationTool}
+                      onEnterFocus={(id) => {
+                        setFocusedDeviceId(id);
+                        setFocusViewDeviceId(id);
+                      }}
                       showSafeAreas={showSafeAreas}
                       pendingInspection={studio.pendingInspection}
                       onFocusDevice={setFocusedDeviceId}
@@ -629,6 +909,7 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
               </section>
             ))}
           </div>
+          )}
         </main>
 
         {/* Pinned Comments Drawer */}
@@ -641,10 +922,11 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               <div>
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  User Pins ({studio.pins.length})
+                  Review Queue ({studio.pins.length})
                 </h2>
                 <p className="mt-0.5 text-[11px] text-slate-400">
-                  Shared with MCP <code className="font-mono-code">get_user_pins</code>
+                  {draftPins.length} draft • {submittedPins.length} sent •{" "}
+                  {aiPins.length} AI
                 </p>
               </div>
               {studio.pins.length > 0 && (
@@ -659,12 +941,92 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
               )}
             </div>
 
+            {studioMode === "agentic" && (
+              <div className="border-b border-white/10 bg-[#15121d] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-rose-200">
+                    Autonomous Visual Audit
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="run-agentic-audit-btn"
+                    disabled={studio.agenticRunning}
+                    onClick={studio.runAgenticAudit}
+                    className="rounded bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-400 disabled:opacity-50"
+                  >
+                    {studio.agenticRunning ? "Scanning…" : "Re-scan Wall"}
+                  </button>
+                </div>
+                {studio.auditResult && (
+                  <p className="mt-1 text-[11px] text-slate-300">
+                    Found{" "}
+                    <strong className="text-rose-300">
+                      {studio.auditResult.totalDefects}
+                    </strong>{" "}
+                    visual defects across {studio.auditResult.devices.length}{" "}
+                    devices.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {draftPins.length > 0 && (
+              <div className="border-b border-amber-400/20 bg-amber-500/10 p-3">
+                {!showBatchConfirm ? (
+                  <button
+                    type="button"
+                    data-testid="confirm-send-batch-btn"
+                    onClick={() => setShowBatchConfirm(true)}
+                    className="w-full rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow transition hover:bg-amber-400"
+                  >
+                    Confirm &amp; Send Batch ({draftPins.length}) to AI
+                  </button>
+                ) : (
+                  <div
+                    data-testid="batch-confirm-summary"
+                    className="space-y-2 rounded border border-amber-400/40 bg-[#0d1118] p-2.5"
+                  >
+                    <p className="text-xs text-slate-200">
+                      Send <strong>{draftPins.length}</strong>{" "}
+                      {draftPins.length === 1 ? "annotation" : "annotations"}{" "}
+                      across <strong>{draftScreenCount}</strong>{" "}
+                      {draftScreenCount === 1 ? "screen" : "screens"} to MCP{" "}
+                      <code className="font-mono-code text-teal-300">
+                        get_user_pins
+                      </code>
+                      ?
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowBatchConfirm(false)}
+                        className="rounded px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="confirm-send-batch-execute"
+                        onClick={() => {
+                          studio.submitPinBatch();
+                          setShowBatchConfirm(false);
+                        }}
+                        className="rounded bg-teal-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-teal-400"
+                      >
+                        Send Now
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {studio.pins.length === 0 ? (
                 <div className="rounded-md border border-white/5 bg-[#0d1118] p-4 text-center text-xs text-slate-400">
                   Enable <strong className="text-amber-300">Pin Comment</strong>{" "}
-                  and click any element inside a device screen to capture its CSS
-                  selector and attach a review note.
+                  and pick Pin, Region Box, Arrow, or Screenshot Note to stage
+                  annotations before sending to AI.
                 </div>
               ) : (
                 studio.pins.map((pin, idx) => (
@@ -675,21 +1037,41 @@ export function App(socketOptions: UseStudioSocketOptions = {}) {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-amber-300">
-                        #{idx + 1} • {pin.deviceId}
+                        #{pin.number ?? idx + 1} • {pin.deviceId}
                       </span>
-                      <button
-                        type="button"
-                        aria-label={`Remove pin ${idx + 1}`}
-                        onClick={() => studio.removePin(pin.id)}
-                        className="text-[11px] text-slate-500 hover:text-red-300"
-                      >
-                        Remove
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            pin.status === "ai-detected"
+                              ? "bg-rose-500/20 text-rose-300"
+                              : pin.status === "submitted"
+                                ? "bg-teal-500/20 text-teal-300"
+                                : "bg-amber-500/20 text-amber-300"
+                          }`}
+                        >
+                          {pin.status}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove pin ${idx + 1}`}
+                          onClick={() => studio.removePin(pin.id)}
+                          className="text-[11px] text-slate-500 hover:text-red-300"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
                     <div className="font-mono-code mt-1 break-all rounded bg-[#141a26] px-2 py-1 text-[10px] text-teal-300">
-                      {pin.selector}
+                      [{pin.kind}] {pin.selector}
                     </div>
                     <p className="mt-1.5 text-xs text-slate-200">{pin.note}</p>
+                    {pin.screenshotBase64 && (
+                      <img
+                        src={`data:image/png;base64,${pin.screenshotBase64}`}
+                        alt="Region capture"
+                        className="mt-2 max-h-24 rounded border border-white/10 object-contain"
+                      />
+                    )}
                     <div className="font-mono-code mt-1 text-[10px] text-slate-500">
                       ({pin.x}, {pin.y})
                     </div>

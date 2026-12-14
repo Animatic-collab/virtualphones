@@ -26,7 +26,13 @@ import {
   UserPinSchema,
   parseStudioClientMessage,
   serializeEngineServerMessage,
+  type AgenticAuditDeviceResult,
+  type AgenticAuditResult,
   type AiCursorAction,
+  type AnnotationKind,
+  type AnnotationStatus,
+  type PinBatch,
+  type ScreenshotMode,
   type AiCursorState,
   type EngineServerMessage,
   type InteractDeviceAction,
@@ -38,6 +44,7 @@ import {
   type UserPin,
 } from "./protocol.js";
 import { evaluatePageLayoutAudit } from "./wall-manager.js";
+import { evaluateVisualDefects } from "./visual-audit.js";
 import { applySafeAreaEmulationOnPage } from "./safe-area-emulation.js";
 
 const NETWORK_PRESET_CDP: Record<
@@ -197,6 +204,7 @@ export class LiveWallSessionServer {
   private readonly browsers = new Map<BrowserEngine, Promise<Browser>>();
   private readonly deviceSessions = new Map<string, ActiveDeviceContext>();
   private readonly pins: UserPin[] = [];
+  private readonly batches: PinBatch[] = [];
   private readonly aiCursors = new Map<string, AiCursorState>();
   private isClosing = false;
   private isStarted = false;
@@ -528,7 +536,19 @@ export class LiveWallSessionServer {
     y: number;
     note: string;
     selector?: string;
+    kind?: AnnotationKind;
+    width?: number;
+    height?: number;
+    x1?: number;
+    y1?: number;
+    x2?: number;
+    y2?: number;
+    status?: AnnotationStatus;
+    source?: "human" | "ai";
+    defectType?: string;
+    severity?: "low" | "medium" | "high";
   }): Promise<UserPin> {
+    const kind: AnnotationKind = input.kind ?? "pin";
     let resolvedSelector = input.selector?.trim();
     if (!resolvedSelector) {
       if (this.deviceSessions.has(input.deviceId)) {
@@ -543,6 +563,30 @@ export class LiveWallSessionServer {
       }
     }
 
+    let screenshotBase64: string | undefined;
+    const live = this.deviceSessions.get(input.deviceId);
+    if (
+      kind === "screenshot" &&
+      live &&
+      input.width !== undefined &&
+      input.height !== undefined &&
+      input.width > 1 &&
+      input.height > 1
+    ) {
+      const vp = live.profile.viewport;
+      const cx = clampCoordinate(input.x, vp.width);
+      const cy = clampCoordinate(input.y, vp.height);
+      const clip = {
+        x: cx,
+        y: cy,
+        width: Math.max(1, Math.min(input.width, vp.width - cx)),
+        height: Math.max(1, Math.min(input.height, vp.height - cy)),
+      };
+      const buf = await live.page.screenshot({ type: "png", clip });
+      screenshotBase64 = buf.toString("base64");
+    }
+
+    const source = input.source ?? "human";
     const pin = UserPinSchema.parse({
       id: randomUUID(),
       deviceId: input.deviceId,
@@ -551,6 +595,19 @@ export class LiveWallSessionServer {
       y: Math.round(input.y),
       note: input.note.trim(),
       timestamp: Date.now(),
+      kind,
+      status: input.status ?? (source === "ai" ? "ai-detected" : "draft"),
+      source,
+      width: input.width,
+      height: input.height,
+      x1: input.x1,
+      y1: input.y1,
+      x2: input.x2,
+      y2: input.y2,
+      screenshotBase64,
+      defectType: input.defectType,
+      severity: input.severity,
+      number: this.pins.length + 1,
     });
 
     this.pins.push(pin);
@@ -559,6 +616,116 @@ export class LiveWallSessionServer {
       pin,
     });
     return pin;
+  }
+
+  public getSubmittedPins(includeDrafts = false): UserPin[] {
+    return this.pins.filter(
+      (p) => includeDrafts || p.status === "submitted" || p.status === "ai-detected",
+    );
+  }
+
+  public getBatches(): PinBatch[] {
+    return [...this.batches];
+  }
+
+  public submitPinBatch(pinIds?: string[]): PinBatch | null {
+    const wanted = pinIds ? new Set(pinIds) : null;
+    const drafts = this.pins.filter(
+      (p) => p.status === "draft" && (!wanted || wanted.has(p.id)),
+    );
+    if (drafts.length === 0) {
+      return null;
+    }
+    const batchId = randomUUID();
+    const submitted: UserPin[] = [];
+    for (const pin of drafts) {
+      pin.status = "submitted";
+      pin.batchId = batchId;
+      submitted.push(pin);
+    }
+    const batch: PinBatch = {
+      batchId,
+      submittedAt: Date.now(),
+      pinIds: submitted.map((p) => p.id),
+      deviceIds: [...new Set(submitted.map((p) => p.deviceId))],
+      count: submitted.length,
+    };
+    this.batches.push(batch);
+    this.broadcast({ type: "pin:batch_submitted", batch, pins: submitted });
+    this.broadcast({ type: "pin:list", pins: [...this.pins] });
+    return batch;
+  }
+
+  public async captureScreenshot(
+    deviceId: string,
+    mode: ScreenshotMode,
+  ): Promise<string> {
+    const session = this.deviceSessions.get(deviceId);
+    if (!session) {
+      throw new Error(`Unknown or inactive device "${deviceId}"`);
+    }
+    const buf = await session.page.screenshot({
+      type: "png",
+      fullPage: mode === "fullPage",
+    });
+    return buf.toString("base64");
+  }
+
+  public async runAgenticAudit(
+    deviceIds?: string[],
+  ): Promise<AgenticAuditResult> {
+    const targets = [...this.deviceSessions.values()].filter(
+      (sess) => !deviceIds || deviceIds.includes(sess.profile.id),
+    );
+    // Clear previous AI annotations so reruns stay clean.
+    const stale = this.pins.filter((p) => p.source === "ai");
+    for (const p of stale) {
+      this.removePin(p.id);
+    }
+    const devices: AgenticAuditDeviceResult[] = [];
+    const annotations: UserPin[] = [];
+    let counter = 0;
+    for (const sess of targets) {
+      const defects = await evaluateVisualDefects(sess.page, sess.profile);
+      let screenshotBase64: string | undefined;
+      if (defects.length > 0) {
+        const buf = await sess.page.screenshot({ type: "png" });
+        screenshotBase64 = buf.toString("base64");
+      }
+      for (const d of defects) {
+        counter += 1;
+        const pin = await this.addPin({
+          deviceId: sess.profile.id,
+          x: Math.max(0, d.rect.left),
+          y: Math.max(0, d.rect.top),
+          width: d.rect.width,
+          height: d.rect.height,
+          kind: "region",
+          note: `#${counter} [${d.type}] ${d.message}`,
+          selector: d.selector,
+          source: "ai",
+          status: "ai-detected",
+          defectType: d.type,
+          severity: d.severity,
+        });
+        annotations.push(pin);
+      }
+      devices.push({
+        deviceId: sess.profile.id,
+        deviceName: sess.profile.name,
+        passed: defects.length === 0,
+        defects,
+        ...(screenshotBase64
+          ? { screenshotBase64, mimeType: "image/png" as const }
+          : {}),
+      });
+    }
+    return {
+      targetUrl: this.targetUrl,
+      devices,
+      totalDefects: counter,
+      annotations,
+    };
   }
 
   public removePin(pinId: string): boolean {
@@ -1457,6 +1624,13 @@ export class LiveWallSessionServer {
             y: message.y,
             note: message.note,
             selector: message.selector,
+            kind: message.kind,
+            width: message.width,
+            height: message.height,
+            x1: message.x1,
+            y1: message.y1,
+            x2: message.x2,
+            y2: message.y2,
           });
           break;
         }
@@ -1481,10 +1655,60 @@ export class LiveWallSessionServer {
           this.sendToClient(socket, {
             type: "mcp:pins_result",
             requestId: message.requestId,
-            pins: snapshot.pins,
+            pins: this.getSubmittedPins(message.includeDrafts ?? false),
             targetUrl: snapshot.targetUrl,
             activeDeviceIds: snapshot.activeDeviceIds,
+            batches: this.getBatches(),
           });
+          break;
+        }
+
+        case "session:capture_screenshot": {
+          const dataBase64 = await this.captureScreenshot(
+            message.deviceId,
+            message.mode,
+          );
+          this.sendToClient(socket, {
+            type: "session:screenshot_captured",
+            requestId: message.requestId,
+            deviceId: message.deviceId,
+            mode: message.mode,
+            mimeType: "image/png",
+            dataBase64,
+          });
+          break;
+        }
+
+        case "session:submit_pin_batch": {
+          this.submitPinBatch(message.pinIds);
+          break;
+        }
+
+        case "session:run_agentic_audit": {
+          this.broadcast({ type: "session:agentic_audit_started" });
+          const result = await this.runAgenticAudit(message.deviceIds);
+          this.broadcast({ type: "session:agentic_audit_result", result });
+          break;
+        }
+
+        case "mcp:agentic_audit": {
+          try {
+            this.broadcast({ type: "session:agentic_audit_started" });
+            const result = await this.runAgenticAudit(message.deviceIds);
+            this.broadcast({ type: "session:agentic_audit_result", result });
+            this.sendToClient(socket, {
+              type: "mcp:agentic_audit_result",
+              requestId: message.requestId,
+              result,
+            });
+          } catch (err) {
+            this.sendToClient(socket, {
+              type: "mcp:error",
+              requestId: message.requestId,
+              message:
+                err instanceof Error ? err.message : "agentic audit failed",
+            });
+          }
           break;
         }
 

@@ -10,6 +10,23 @@ export const DEFAULT_STUDIO_DEVICE_IDS = [
   "macbook-air-13",
 ] as const;
 
+export const AnnotationKindSchema = z.enum([
+  "pin",
+  "region",
+  "arrow",
+  "screenshot",
+]);
+export type AnnotationKind = z.infer<typeof AnnotationKindSchema>;
+
+export const AnnotationStatusSchema = z.enum([
+  "draft",
+  "submitted",
+  "ai-detected",
+]);
+export type AnnotationStatus = z.infer<typeof AnnotationStatusSchema>;
+
+export const AnnotationSourceSchema = z.enum(["human", "ai"]);
+
 export const UserPinSchema = z
   .object({
     id: z.string().min(1),
@@ -19,6 +36,22 @@ export const UserPinSchema = z
     y: z.number().finite(),
     note: z.string().min(1),
     timestamp: z.number().int().nonnegative(),
+    kind: AnnotationKindSchema.default("pin"),
+    status: AnnotationStatusSchema.default("draft"),
+    source: AnnotationSourceSchema.default("human"),
+    // Region box / screenshot note geometry (device viewport px)
+    width: z.number().finite().nonnegative().optional(),
+    height: z.number().finite().nonnegative().optional(),
+    // Arrow geometry (device viewport px); x/y is the arrow tail
+    x1: z.number().finite().optional(),
+    y1: z.number().finite().optional(),
+    x2: z.number().finite().optional(),
+    y2: z.number().finite().optional(),
+    batchId: z.string().min(1).optional(),
+    screenshotBase64: z.string().min(1).optional(),
+    defectType: z.string().min(1).optional(),
+    severity: z.enum(["low", "medium", "high"]).optional(),
+    number: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -203,6 +236,64 @@ export const SyncAuthResultSchema = z
 
 export type SyncAuthResult = z.infer<typeof SyncAuthResultSchema>;
 
+export const VisualDefectTypeSchema = z.enum([
+  "overlap",
+  "text-clipped",
+  "crushed-column",
+  "broken-image",
+  "safe-area-occlusion",
+]);
+export type VisualDefectType = z.infer<typeof VisualDefectTypeSchema>;
+
+export const VisualDefectSchema = z
+  .object({
+    type: VisualDefectTypeSchema,
+    selector: z.string().min(1),
+    message: z.string().min(1),
+    severity: z.enum(["low", "medium", "high"]),
+    rect: BoundingRectSnapshotSchema,
+  })
+  .strict();
+export type VisualDefect = z.infer<typeof VisualDefectSchema>;
+
+export const AgenticAuditDeviceResultSchema = z
+  .object({
+    deviceId: z.string().min(1),
+    deviceName: z.string().min(1),
+    passed: z.boolean(),
+    defects: z.array(VisualDefectSchema),
+    screenshotBase64: z.string().min(1).optional(),
+    mimeType: z.literal("image/png").optional(),
+  })
+  .strict();
+export type AgenticAuditDeviceResult = z.infer<
+  typeof AgenticAuditDeviceResultSchema
+>;
+
+export const AgenticAuditResultSchema = z
+  .object({
+    targetUrl: z.string(),
+    devices: z.array(AgenticAuditDeviceResultSchema),
+    totalDefects: z.number().int().nonnegative(),
+    annotations: z.array(UserPinSchema),
+  })
+  .strict();
+export type AgenticAuditResult = z.infer<typeof AgenticAuditResultSchema>;
+
+export const ScreenshotModeSchema = z.enum(["viewport", "fullPage"]);
+export type ScreenshotMode = z.infer<typeof ScreenshotModeSchema>;
+
+export const PinBatchSchema = z
+  .object({
+    batchId: z.string().min(1),
+    submittedAt: z.number().int().nonnegative(),
+    pinIds: z.array(z.string().min(1)),
+    deviceIds: z.array(z.string().min(1)),
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+export type PinBatch = z.infer<typeof PinBatchSchema>;
+
 // Client (Studio / MCP) -> Engine WebSocket messages
 export const StudioClientMessageSchema = z.discriminatedUnion("type", [
   z
@@ -280,6 +371,13 @@ export const StudioClientMessageSchema = z.discriminatedUnion("type", [
       y: z.number().finite(),
       note: z.string().min(1),
       selector: z.string().min(1).optional(),
+      kind: AnnotationKindSchema.optional(),
+      width: z.number().finite().nonnegative().optional(),
+      height: z.number().finite().nonnegative().optional(),
+      x1: z.number().finite().optional(),
+      y1: z.number().finite().optional(),
+      x2: z.number().finite().optional(),
+      y2: z.number().finite().optional(),
     })
     .strict(),
   z
@@ -303,6 +401,34 @@ export const StudioClientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("mcp:get_pins"),
       requestId: z.string().min(1),
+      includeDrafts: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:capture_screenshot"),
+      requestId: z.string().min(1),
+      deviceId: z.string().min(1),
+      mode: ScreenshotModeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:submit_pin_batch"),
+      pinIds: z.array(z.string().min(1)).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:run_agentic_audit"),
+      deviceIds: z.array(z.string().min(1)).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:agentic_audit"),
+      requestId: z.string().min(1),
+      deviceIds: z.array(z.string().min(1)).optional(),
     })
     .strict(),
   z
@@ -423,6 +549,42 @@ export const EngineServerMessageSchema = z.discriminatedUnion("type", [
       pins: z.array(UserPinSchema),
       targetUrl: z.string(),
       activeDeviceIds: z.array(z.string().min(1)),
+      batches: z.array(PinBatchSchema).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:screenshot_captured"),
+      requestId: z.string().min(1),
+      deviceId: z.string().min(1),
+      mode: ScreenshotModeSchema,
+      mimeType: z.literal("image/png"),
+      dataBase64: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("pin:batch_submitted"),
+      batch: PinBatchSchema,
+      pins: z.array(UserPinSchema),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:agentic_audit_started"),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("session:agentic_audit_result"),
+      result: AgenticAuditResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("mcp:agentic_audit_result"),
+      requestId: z.string().min(1),
+      result: AgenticAuditResultSchema,
     })
     .strict(),
   z

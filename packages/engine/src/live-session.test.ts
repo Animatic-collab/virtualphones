@@ -325,6 +325,89 @@ describe("LiveWallSessionServer streaming, synced input, pins, and AI cursor", (
         "galaxy-s24-ultra",
       ]);
 
+      // Draft-vs-submitted batching: draft pins are hidden from mcp:get_pins until session:submit_pin_batch
+      client.send(
+        serializeStudioClientMessage({
+          type: "pin:add",
+          deviceId: "iphone-16-pro",
+          x: 20,
+          y: 30,
+          width: 80,
+          height: 40,
+          kind: "region",
+          selector: "main",
+          note: "Header region overlaps card",
+        }),
+      );
+      const addedDraft = await waitForMessage(
+        (m): m is Extract<EngineServerMessage, { type: "pin:added" }> =>
+          m.type === "pin:added" && m.pin.note === "Header region overlaps card",
+      );
+      expect(addedDraft.pin.status).toBe("draft");
+      expect(addedDraft.pin.kind).toBe("region");
+      expect(addedDraft.pin.width).toBe(80);
+
+      client.send(
+        serializeStudioClientMessage({
+          type: "mcp:get_pins",
+          requestId: "req-before-batch",
+        }),
+      );
+      const beforeBatch = await waitForMessage(
+        (m): m is Extract<EngineServerMessage, { type: "mcp:pins_result" }> =>
+          m.type === "mcp:pins_result" && m.requestId === "req-before-batch",
+      );
+      expect(
+        beforeBatch.pins.some((p) => p.note === "Header region overlaps card"),
+      ).toBe(false);
+
+      client.send(
+        serializeStudioClientMessage({
+          type: "session:submit_pin_batch",
+        }),
+      );
+      const batchMsg = await waitForMessage(
+        (m): m is Extract<EngineServerMessage, { type: "pin:batch_submitted" }> =>
+          m.type === "pin:batch_submitted",
+      );
+      expect(batchMsg.batch.count).toBeGreaterThanOrEqual(1);
+
+      client.send(
+        serializeStudioClientMessage({
+          type: "mcp:get_pins",
+          requestId: "req-after-batch",
+        }),
+      );
+      const afterBatch = await waitForMessage(
+        (m): m is Extract<EngineServerMessage, { type: "mcp:pins_result" }> =>
+          m.type === "mcp:pins_result" && m.requestId === "req-after-batch",
+      );
+      expect(
+        afterBatch.pins.some(
+          (p) => p.note === "Header region overlaps card" && p.status === "submitted",
+        ),
+      ).toBe(true);
+
+      // Capture screenshot returns valid PNG
+      client.send(
+        serializeStudioClientMessage({
+          type: "session:capture_screenshot",
+          requestId: "shot-1",
+          deviceId: "iphone-16-pro",
+          mode: "viewport",
+        }),
+      );
+      const shotMsg = await waitForMessage(
+        (m): m is Extract<EngineServerMessage, { type: "session:screenshot_captured" }> =>
+          m.type === "session:screenshot_captured" && m.requestId === "shot-1",
+      );
+      expect(shotMsg.dataBase64.length).toBeGreaterThan(100);
+
+      // Agentic audit creates ai-detected annotations
+      const auditRes = await sessionServer.runAgenticAudit(["iphone-16-pro"]);
+      expect(auditRes.devices).toHaveLength(1);
+      expect(Array.isArray(auditRes.annotations)).toBe(true);
+
       client.close();
       await sessionServer.close();
     },

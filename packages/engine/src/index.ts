@@ -39,6 +39,12 @@ export {
   StudioClientMessageSchema,
   SyncAuthResultSchema,
   UserPinSchema,
+  AnnotationKindSchema,
+  AnnotationStatusSchema,
+  VisualDefectSchema,
+  AgenticAuditResultSchema,
+  PinBatchSchema,
+  ScreenshotModeSchema,
   parseEngineServerMessage,
   parseStudioClientMessage,
   serializeEngineServerMessage,
@@ -58,7 +64,16 @@ export type {
   StudioClientMessage,
   SyncAuthResult,
   UserPin,
+  AnnotationKind,
+  AnnotationStatus,
+  VisualDefect,
+  AgenticAuditResult,
+  AgenticAuditDeviceResult,
+  PinBatch,
+  ScreenshotMode,
 } from "./protocol.js";
+
+export { CRUSHED_COLUMN_MIN_PX, evaluateVisualDefects } from "./visual-audit.js";
 
 export {
   DEFAULT_NAVIGATION_TIMEOUT_MS,

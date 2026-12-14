@@ -5,6 +5,7 @@ export const MCP_TOOL_NAMES = [
   "interact_device",
   "get_user_pins",
   "sync_auth",
+  "agentic_visual_audit",
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
@@ -116,6 +117,12 @@ export const GetUserPinsInputSchema = z
       .boolean()
       .optional()
       .describe("If true, clears retrieved pins from the active session."),
+    includeDrafts: z
+      .boolean()
+      .optional()
+      .describe(
+        "Debug only: also return unsent 'draft' annotations. Default false — drafts stay hidden until the user clicks Confirm & Send Batch in Studio.",
+      ),
   })
   .strict();
 
@@ -157,3 +164,24 @@ export function validateSyncAuthInput(input: SyncAuthInput): SyncAuthInput {
   }
   return parsed;
 }
+
+export const AgenticVisualAuditInputSchema = z
+  .object({
+    url: z
+      .string()
+      .url()
+      .optional()
+      .describe(
+        "Optional URL to load before auditing (defaults to the live session URL, or localhost:3000 when auto-launching).",
+      ),
+    deviceIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .optional()
+      .describe("Optional subset of active device IDs to audit (default: all active)."),
+  })
+  .strict();
+
+export type AgenticVisualAuditInput = z.infer<
+  typeof AgenticVisualAuditInputSchema
+>;

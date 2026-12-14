@@ -10,7 +10,9 @@ import {
   getDeviceById,
   parseEngineServerMessage,
   serializeStudioClientMessage,
+  type AgenticAuditResult,
   type DeviceProfile,
+  type PinBatch,
   type EngineServerMessage,
   type InteractDeviceResult,
   type StudioClientMessage,
@@ -19,11 +21,13 @@ import {
 } from "@virtualphones/engine";
 import { WebSocket } from "ws";
 import {
+  AgenticVisualAuditInputSchema,
   GetUserPinsInputSchema,
   InspectWallInputSchema,
   InteractDeviceInputSchema,
   SyncAuthInputSchema,
   validateSyncAuthInput,
+  type AgenticVisualAuditInput,
   type GetUserPinsInput,
   type InspectWallInput,
   type InteractDeviceInput,
@@ -308,12 +312,13 @@ export class VirtualPhonesMcpController {
     targetUrl?: string;
     count: number;
     pins: UserPin[];
+    batches: PinBatch[];
   }> {
     const parsed = GetUserPinsInputSchema.parse(input);
     const local = this.getActiveLocalSession();
 
     if (local) {
-      let pins = local.getPins();
+      let pins = local.getSubmittedPins(parsed.includeDrafts ?? false);
       if (parsed.deviceId) {
         pins = pins.filter((p) => p.deviceId === parsed.deviceId);
       }
@@ -331,6 +336,7 @@ export class VirtualPhonesMcpController {
         targetUrl: local.getTargetUrl(),
         count: pins.length,
         pins,
+        batches: local.getBatches(),
       };
     }
 
@@ -338,7 +344,11 @@ export class VirtualPhonesMcpController {
       const requestId = randomUUID();
       const remote = await callExternalWsRpc({
         wsUrl: this.engineWsUrl,
-        request: { type: "mcp:get_pins", requestId },
+        request: {
+          type: "mcp:get_pins",
+          requestId,
+          includeDrafts: parsed.includeDrafts,
+        },
         expectedType: "mcp:pins_result",
         requestId,
       });
@@ -358,6 +368,7 @@ export class VirtualPhonesMcpController {
           targetUrl: remote.targetUrl,
           count: pins.length,
           pins,
+          batches: remote.batches ?? [],
         };
       }
     }
@@ -366,7 +377,48 @@ export class VirtualPhonesMcpController {
       activeSession: false,
       count: 0,
       pins: [],
+      batches: [],
     };
+  }
+
+  public async agenticVisualAudit(
+    input: AgenticVisualAuditInput = {},
+  ): Promise<AgenticAuditResult> {
+    const parsed = AgenticVisualAuditInputSchema.parse(input);
+    const local = this.getActiveLocalSession();
+    if (local) {
+      if (parsed.url && parsed.url !== local.getTargetUrl()) {
+        await local.handleNavigate({ url: parsed.url });
+      }
+      return local.runAgenticAudit(parsed.deviceIds);
+    }
+
+    if (this.probeExternalWs && this.engineWsUrl) {
+      const requestId = randomUUID();
+      const remote = await callExternalWsRpc({
+        wsUrl: this.engineWsUrl,
+        request: {
+          type: "mcp:agentic_audit",
+          requestId,
+          deviceIds: parsed.deviceIds,
+        },
+        expectedType: "mcp:agentic_audit_result",
+        requestId,
+        responseTimeoutMs: 180_000,
+      });
+      if (remote) {
+        return remote.result;
+      }
+    }
+
+    const autoSession = new LiveWallSessionServer({
+      targetUrl: parsed.url ?? this.defaultTargetUrl,
+      port: this.autoLaunchWsPort,
+      devices: this.autoLaunchDevices,
+    });
+    await autoSession.start();
+    this.managedSession = autoSession;
+    return autoSession.runAgenticAudit(parsed.deviceIds);
   }
 
   public async syncAuth(input: SyncAuthInput): Promise<SyncAuthResult> {
@@ -537,18 +589,33 @@ export function createVirtualPhonesMcpServer(
     {
       title: "Get User-Pinned Studio Comments",
       description:
-        "Retrieves human-pinned DOM element comments (id, deviceId, selector, x, y, note, timestamp) from the active Studio live session.",
+        "Retrieves annotations (pins, region boxes, arrows, screenshot notes) the user SUBMITTED via 'Confirm & Send Batch' in Studio, plus AI-detected defects, with batch metadata and cropped region screenshots as image blocks. Unsent drafts are never returned.",
       inputSchema: GetUserPinsInputSchema,
     },
     async (args) => {
       try {
         const result = await controller.getUserPins(args);
+        const images = result.pins
+          .filter((p) => p.screenshotBase64)
+          .map((p) => ({
+            type: "image" as const,
+            data: p.screenshotBase64 as string,
+            mimeType: "image/png",
+          }));
+        const textResult = {
+          ...result,
+          pins: result.pins.map(({ screenshotBase64, ...rest }) => ({
+            ...rest,
+            ...(screenshotBase64 ? { hasRegionScreenshot: true } : {}),
+          })),
+        };
         return {
           content: [
             {
               type: "text" as const,
-              text: JSON.stringify(result, null, 2),
+              text: JSON.stringify(textResult, null, 2),
             },
+            ...images,
           ],
         };
       } catch (error) {
@@ -592,6 +659,60 @@ export function createVirtualPhonesMcpServer(
             {
               type: "text" as const,
               text: error instanceof Error ? error.message : "sync_auth failed",
+            },
+          ],
+        };
+      }
+    },
+  );
+
+  mcpServer.registerTool(
+    "agentic_visual_audit",
+    {
+      title: "Agentic Multi-Device Visual Audit",
+      description:
+        "Autonomously audits every active device for overlapping text/controls, clipped text, crushed columns, broken images and safe-area (notch / Dynamic Island / home indicator) occlusion with zero human input. Auto-places numbered AI annotations on the live Studio wall and returns structured findings plus a PNG image block for each failing device.",
+      inputSchema: AgenticVisualAuditInputSchema,
+    },
+    async (args) => {
+      try {
+        const result = await controller.agenticVisualAudit(args);
+        const summary = {
+          targetUrl: result.targetUrl,
+          totalDefects: result.totalDefects,
+          devices: result.devices.map((d) => ({
+            deviceId: d.deviceId,
+            deviceName: d.deviceName,
+            passed: d.passed,
+            defects: d.defects,
+          })),
+        };
+        const images = result.devices
+          .filter((d) => d.screenshotBase64)
+          .map((d) => ({
+            type: "image" as const,
+            data: d.screenshotBase64 as string,
+            mimeType: "image/png",
+          }));
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(summary, null, 2),
+            },
+            ...images,
+          ],
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text" as const,
+              text:
+                error instanceof Error
+                  ? error.message
+                  : "agentic_visual_audit failed",
             },
           ],
         };
