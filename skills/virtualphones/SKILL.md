@@ -1,0 +1,33 @@
+---
+name: virtualphones
+description: Inspect, interact with, and audit web apps across 15 emulated phones, tablets, and desktop monitors simultaneously using the virtualphones MCP server and Studio wall.
+---
+
+# virtualphones — 15-Device Responsive Wall
+
+Use `virtualphones` whenever you are building, debugging, or verifying responsive web UIs, mobile layouts, safe-area insets, touch target sizes, or cross-browser (WebKit + Chromium) rendering.
+
+## MCP Tools (Preferred)
+
+When the `virtualphones` MCP server is connected, prefer these tools:
+
+1. **`inspect_wall`**:
+   - Runs `DeviceWallManager` across all 15 devices (5 phones, 5 tablets, 5 monitors) against a target URL.
+   - Generates `phones-wall.png`, `tablets-wall.png`, and `monitors-wall.png` contact sheets via `sharp`.
+   - Returns structured per-device layout audits: horizontal overflow (`scrollWidth > innerWidth`), off-screen/clipped elements, and `< 44px` touch targets.
+2. **`get_user_pins`**:
+   - Reads human-pinned DOM comments (`id`, `deviceId`, `selector`, `x`, `y`, `note`, `timestamp`) created in Studio's **Pin Comment** mode so you know the exact CSS selectors and issues the developer flagged.
+3. **`interact_device`**:
+   - Moves the animated **AI Ghost Cursor** in Studio on a target `deviceId` and performs `click`, `scroll`, `type`, or `navigate`.
+   - Returns a fresh PNG screenshot and layout audit of that device.
+4. **`sync_auth`**:
+   - Captures Playwright `storageState` (`cookies` + `localStorage`) from a logged-in `sourceDeviceId` or `storageStatePath` JSON file and propagates the authenticated session to all 15 devices.
+
+## CLI Fallback
+
+If MCP tools are not connected, use the `virtualphones` CLI directly:
+
+- **One-command layout audit**: `virtualphones audit http://localhost:3000 --out ./virtualphones-out`
+- **Launch interactive Studio (`localhost:4444`)**: `virtualphones http://localhost:3000`
+- **Start MCP stdio server**: `virtualphones mcp`
+- **Initialize `.mcp.json` and this skill in a repo**: `virtualphones init`
