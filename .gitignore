@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Test & coverage
+coverage/
+
+# Vite & cache
+.vite/
+.cache/
+
+# Temporary screenshots and visual artifacts
+*.png
+*.jpg
+*.jpeg
+*.webp
+screenshots/
+tmp/
+
+# Environment & logs
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
